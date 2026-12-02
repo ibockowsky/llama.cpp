@@ -6,6 +6,7 @@
  */
 
 import { SettingsPlatform } from '#lib/enums/settings.enums.ts';
+import type { SettingsSection } from '#lib/types/index.ts';
 
 /**
  * Type-safe helper to access config properties dynamically
@@ -67,4 +68,16 @@ export function isSettingShownOn(
 	if (field.platform === SettingsPlatform.MOBILE) return isMobile;
 
 	return true;
+}
+
+/**
+ * The sections listed on this device: one whose settings are all for another kind of device is left out
+ */
+export function settingsSectionsShownOn(
+	sections: SettingsSection[],
+	isMobile: boolean
+): SettingsSection[] {
+	return sections.filter(
+		({ fields }) => !fields?.length || fields.some((field) => isSettingShownOn(field, isMobile))
+	);
 }

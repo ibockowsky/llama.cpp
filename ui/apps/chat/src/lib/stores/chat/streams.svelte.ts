@@ -9,7 +9,12 @@
  */
 
 import { CONVERSATION_ID_SEPARATOR, STREAM_RESUME_RETRY_MS } from '#lib/constants/index.ts';
-import { MessageRole, MessageType, StreamConnectionState } from '#lib/enums/index.ts';
+import {
+	MessageRole,
+	MessageType,
+	NotificationEvent,
+	StreamConnectionState
+} from '#lib/enums/index.ts';
 import { ChatService } from '#lib/services/chat.service.ts';
 import { DatabaseService } from '#lib/services/database.service.ts';
 import type { ChatActivityStore } from '#lib/stores/chat/activity.svelte.ts';
@@ -17,6 +22,7 @@ import type { ChatProcessingStore } from '#lib/stores/chat/processing.svelte.ts'
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { conversationsStore } from '#lib/stores/conversations/index.svelte.ts';
 import { modelsStore } from '#lib/stores/models/index.svelte.ts';
+import { notificationsStore } from '#lib/stores/notifications.svelte.ts';
 import type { ApiStreamSession, ChatMessageTimings, DatabaseMessage } from '#lib/types/index.ts';
 import { streamIdentity } from '#lib/utils/index.ts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -409,6 +415,7 @@ export class ChatStreamManager {
 						timings
 					});
 					cleanup();
+					notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, convId);
 				},
 				(err: Error) => {
 					console.error('attachServerStream pipe error:', err);

@@ -43,6 +43,13 @@ export const SETTINGS_KEYS = {
 	MCP_SERVERS: 'mcpServers',
 	MENTION_SEARCH_MAX_DEPTH: 'mentionSearchMaxDepth',
 	MIN_P: 'min_p',
+	// Notifications
+	NOTIFICATIONS_ENABLED: 'notificationsEnabled',
+	NOTIFY_CONTINUE_REQUEST: 'notifyContinueRequest',
+	NOTIFY_ERROR: 'notifyError',
+	NOTIFY_PERMISSION_REQUEST: 'notifyPermissionRequest',
+	NOTIFY_RESPONSE_COMPLETE: 'notifyResponseComplete',
+	NOTIFY_WHEN_ON_SCREEN: 'notifyWhenOnScreen',
 	// Display
 	PASTE_LONG_TEXT_TO_FILE_LEN: 'pasteLongTextToFileLen',
 	PDF_AS_IMAGE: 'pdfAsImage',

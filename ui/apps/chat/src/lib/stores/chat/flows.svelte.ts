@@ -12,6 +12,7 @@ import {
 	ErrorDialogType,
 	MessageRole,
 	MessageType,
+	NotificationEvent,
 	StreamConnectionState
 } from '#lib/enums/index.ts';
 import { ChatService } from '#lib/services/chat.service.ts';
@@ -19,6 +20,7 @@ import { DatabaseService } from '#lib/services/database.service.ts';
 import type { ChatProcessingStore } from '#lib/stores/chat/processing.svelte.ts';
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { conversationsStore } from '#lib/stores/conversations/index.svelte.ts';
+import { notificationsStore } from '#lib/stores/notifications.svelte.ts';
 import type {
 	ChatMessagePromptProgress,
 	ChatMessageTimings,
@@ -176,6 +178,7 @@ export class ChatMessageFlows {
 						conversationsStore.updateConversationTimestamp(msg.convId);
 
 						this.host.cleanupStreaming(msg.convId);
+						notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, msg.convId);
 					},
 					onCompletionId: (id: string) => {
 						if (!id) return;
@@ -230,6 +233,7 @@ export class ChatMessageFlows {
 
 						this.host.cleanupStreaming(msg.convId);
 						this.host.showErrorDialog({
+							convId: msg.convId,
 							message: error.message,
 							type: error.name === 'TimeoutError' ? ErrorDialogType.TIMEOUT : ErrorDialogType.SERVER
 						});

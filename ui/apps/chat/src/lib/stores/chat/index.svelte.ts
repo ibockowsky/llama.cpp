@@ -9,6 +9,7 @@
  * Uses ChatService for the API layer and conversationsStore for persistence.
  */
 
+import type { DoneReason } from '@ggml-org/llama-harness';
 import {
 	COMPACTION,
 	CWD_CLEARED_TEXT,
@@ -20,6 +21,7 @@ import {
 	ErrorDialogType,
 	MessageRole,
 	MessageType,
+	NotificationEvent,
 	ReasoningEffort,
 	StreamConnectionState
 } from '#lib/enums/index.ts';
@@ -36,6 +38,7 @@ import { conversationsStore } from '#lib/stores/conversations/index.svelte.ts';
 import { serverStore } from '#lib/stores/llama-server.svelte.ts';
 import { mcpStore } from '#lib/stores/mcp/index.svelte.ts';
 import { modelsStore } from '#lib/stores/models/index.svelte.ts';
+import { notificationsStore } from '#lib/stores/notifications.svelte.ts';
 import { settingsStore } from '#lib/stores/settings/index.svelte.ts';
 import { toolsStore } from '#lib/stores/tools.svelte.ts';
 import type { AgenticToolPolicy } from '#lib/types/agentic.js';
@@ -59,6 +62,7 @@ import {
 	getConversationModel,
 	isAbortError,
 	normalizeModelName,
+	notificationEventForDoneReason,
 	sliceAtLastCompaction
 } from '#lib/utils/index.ts';
 import { SvelteMap } from 'svelte/reactivity';
@@ -904,6 +908,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 			this.showErrorDialog({
 				contextInfo,
+				convId: currentConv.id,
 				message: error instanceof Error ? error.message : 'Unknown error',
 				type: dialogType
 			});
@@ -943,6 +948,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 	showErrorDialog(state: ErrorDialogState | null): void {
 		this.errorDialogState = state;
+
+		if (state?.convId) notificationsStore.notify(NotificationEvent.ERROR, state.convId);
 	}
 
 	async stopGeneration(): Promise<void> {
@@ -1208,13 +1215,14 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 				this.showErrorDialog({
 					contextInfo,
+					convId,
 					message: error.message,
 					type: error.name === 'TimeoutError' ? ErrorDialogType.TIMEOUT : ErrorDialogType.SERVER
 				});
 
 				if (onError) onError(error);
 			},
-			onFlowComplete: (finalTimings?: ChatMessageTimings) => {
+			onFlowComplete: (finalTimings?: ChatMessageTimings, reason?: DoneReason) => {
 				if (finalTimings) {
 					const idx = conversationsStore.findMessageIndex(assistantMessage.id);
 
@@ -1234,6 +1242,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				if (settingsStore.config.preEncodeConversation) {
 					void this.triggerPreEncode(convId, lastCreatedInFlow, effectiveModel);
 				}
+
+				// no reason: the run ended with an error, which is reported on its own
+				const event = reason ? notificationEventForDoneReason(reason) : undefined;
+
+				if (event) notificationsStore.notify(event, convId);
 			},
 			onModel: (modelName: string) => recordModel(modelName),
 			onReasoningChunk: (chunk: string) => {
@@ -1384,6 +1397,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 					if (pending) {
 						await this.sendQueuedMessage(convId, pending);
+					} else {
+						notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, convId);
 					}
 				},
 				onCompletionId: streamCallbacks.onCompletionId,
@@ -1764,6 +1779,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			} else {
 				console.error('Failed to compact conversation:', error);
 				this.showErrorDialog({
+					convId,
 					message: error instanceof Error ? error.message : 'Unknown error',
 					type: ErrorDialogType.SERVER
 				});

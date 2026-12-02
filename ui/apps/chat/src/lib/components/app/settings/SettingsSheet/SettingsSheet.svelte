@@ -45,7 +45,7 @@
 		settingsStore,
 		toolsStore
 	} from '#lib/stores/index.ts';
-	import { getToolDisplay, isSettingShownOn } from '#lib/utils/index.ts';
+	import { getToolDisplay, isSettingShownOn, settingsSectionsShownOn } from '#lib/utils/index.ts';
 	import { setMode } from 'mode-watcher';
 	import { tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -71,7 +71,9 @@
 	const toolsPanel = useToolsPanel();
 
 	// a plain chat has no Agent section, as in the settings dialog
-	const sections = $derived(settingsChatSections(agenticMode.enabled));
+	const sections = $derived(
+		settingsSectionsShownOn(settingsChatSections(agenticMode.enabled), deviceStore.isMobile)
+	);
 	const allFields = SETTINGS_CHAT_SECTIONS.flatMap((entry) => entry.fields ?? []);
 
 	let config = $derived(settingsStore.config);
