@@ -62,7 +62,8 @@ export {
 	setConfigValue,
 	getConfigValue,
 	configToParameterRecord,
-	isSettingShownOn
+	isSettingShownOn,
+	settingsSectionsShownOn
 } from './config-helpers';
 
 // CORS Proxy
@@ -439,3 +440,5 @@ export {
 	voiceModelRole,
 	type VoiceModeResolution
 } from './voice-mode';
+
+export { notificationEventForDoneReason, shouldNotify } from './notification-rule';

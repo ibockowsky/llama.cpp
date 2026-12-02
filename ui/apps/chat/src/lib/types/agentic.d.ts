@@ -15,6 +15,7 @@ import type {
 	DatabaseMessageExtraAudioFile,
 	DatabaseMessageExtraImageFile
 } from './database';
+import type { DoneReason } from '@ggml-org/llama-harness';
 import type { MessageRole, ToolSource } from '#lib/enums/index.ts';
 import { AgenticSectionType, ContinueIntentKind, ToolCallType } from '#lib/enums/index.ts';
 
@@ -151,7 +152,7 @@ export interface AgenticFlowCallbacks {
 	/** Create a new assistant message for the next agentic turn */
 	createAssistantMessage?: () => Promise<DatabaseMessage>;
 	/** Entire agentic flow is complete */
-	onFlowComplete?: (timings?: ChatMessageTimings) => void;
+	onFlowComplete?: (timings?: ChatMessageTimings, reason?: DoneReason) => void;
 	/** Error during flow */
 	onError?: (error: Error) => void;
 	/** Timing updates during streaming */

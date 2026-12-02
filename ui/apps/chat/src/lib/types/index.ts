@@ -261,3 +261,6 @@ export type { ReasoningEffortLevel } from './reasoning';
 
 // Splash
 export type { SplashDimensions } from './splash';
+
+// Notifications
+export type { NotificationContext } from './notification';

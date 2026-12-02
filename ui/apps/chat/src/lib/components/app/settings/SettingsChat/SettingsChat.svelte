@@ -6,6 +6,7 @@
 		SettingsChatFields,
 		SettingsChatImportExportTab,
 		SettingsChatMobileHeader,
+		SettingsChatNotificationsTab,
 		SettingsChatToolsTab,
 		SettingsChatVoiceTab,
 		SettingsFooter,
@@ -19,11 +20,18 @@
 		SETTINGS_SECTION_SLUGS,
 		settingsChatSections
 	} from '#lib/constants/index.ts';
+	import { NotificationPermissionState } from '#lib/enums/index.ts';
 	import { ColorMode } from '#lib/enums/ui.enums.ts';
 	import { agenticMode } from '#lib/stores/agentic-mode.svelte.ts';
-	import { deviceStore, modelsStore, serverStore, settingsStore } from '#lib/stores/index.ts';
+	import {
+		deviceStore,
+		modelsStore,
+		notificationsStore,
+		serverStore,
+		settingsStore
+	} from '#lib/stores/index.ts';
 	import type { SettingsSection, SettingsSectionTitle } from '#lib/types/index.ts';
-	import { isSettingShownOn } from '#lib/utils/index.ts';
+	import { isSettingShownOn, settingsSectionsShownOn } from '#lib/utils/index.ts';
 	import { setMode } from 'mode-watcher';
 	import { tick } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -37,7 +45,9 @@
 
 	let { initialSection, mobileHeaderClass, onClose, onSectionChange }: Props = $props();
 
-	const sections = $derived(settingsChatSections(agenticMode.enabled));
+	const sections = $derived(
+		settingsSectionsShownOn(settingsChatSections(agenticMode.enabled), deviceStore.isMobile)
+	);
 
 	let activeSlug = $derived(initialSection ?? SETTINGS_SECTION_SLUGS.GENERAL);
 
@@ -128,6 +138,19 @@
 			// leaves Models as it is, since Models is useful without it
 			if (value === true) localConfig[SETTINGS_KEYS.SHOW_MODELS_MANAGER] = true;
 		}
+
+		// the browser only asks inside the click that ticks the box
+		if (key === SETTINGS_KEYS.NOTIFICATIONS_ENABLED && value === true) {
+			notificationsStore
+				.requestPermission()
+				.then((permission) => {
+					if (permission !== NotificationPermissionState.GRANTED) localConfig[key] = false;
+				})
+				.catch((error: unknown) => {
+					console.error('Failed to ask for the notification permission:', error);
+					localConfig[key] = false;
+				});
+		}
 	}
 
 	function handleReset() {
@@ -212,6 +235,12 @@
 						<SettingsChatImportExportTab />
 					{:else if currentSection.slug === SETTINGS_SECTION_SLUGS.VOICE && currentSection.fields}
 						<SettingsChatVoiceTab
+							fields={sectionFields}
+							{localConfig}
+							onConfigChange={handleConfigChange}
+						/>
+					{:else if currentSection.slug === SETTINGS_SECTION_SLUGS.NOTIFICATIONS && currentSection.fields}
+						<SettingsChatNotificationsTab
 							fields={sectionFields}
 							{localConfig}
 							onConfigChange={handleConfigChange}

@@ -10,6 +10,7 @@ import { FILE_GLOB_SEARCH_PICKERS } from './working-directory.constants';
 import { TOOL_CALL_SHOWN_ARG_DEFAULT } from '@ggml-org/llama-harness';
 import { VOICE_MICROPHONE_AUTO } from '@ggml-org/llama-voice';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
+import Bell from '@lucide/svelte/icons/bell';
 import Code from '@lucide/svelte/icons/code';
 import Database from '@lucide/svelte/icons/database';
 import Funnel from '@lucide/svelte/icons/funnel';
@@ -39,6 +40,7 @@ export const SETTINGS_SECTIONS = {
 	DISPLAY: { slug: 'display', title: 'Display' },
 	GENERAL: { slug: 'general', title: 'General' },
 	IMPORT_EXPORT: { slug: 'import-export', title: 'Import/Export' },
+	NOTIFICATIONS: { slug: 'notifications', title: 'Notifications' },
 	SAMPLING_PENALTIES: { slug: 'sampling-penalties', title: 'Sampling & Penalties' },
 	TOOLS: { slug: 'tools', title: 'Tools' },
 	VOICE: { slug: 'voice', title: 'Voice' }
@@ -50,6 +52,7 @@ export const SETTINGS_SECTION_SLUGS = {
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.slug,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.slug,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.slug,
+	NOTIFICATIONS: SETTINGS_SECTIONS.NOTIFICATIONS.slug,
 	SAMPLING_PENALTIES: SETTINGS_SECTIONS.SAMPLING_PENALTIES.slug,
 	TOOLS: SETTINGS_SECTIONS.TOOLS.slug,
 	VOICE: SETTINGS_SECTIONS.VOICE.slug
@@ -61,6 +64,7 @@ export const SETTINGS_SECTION_TITLES = {
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.title,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.title,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.title,
+	NOTIFICATIONS: SETTINGS_SECTIONS.NOTIFICATIONS.title,
 	SAMPLING_PENALTIES: SETTINGS_SECTIONS.SAMPLING_PENALTIES.title,
 	TOOLS: SETTINGS_SECTIONS.TOOLS.title,
 	VOICE: SETTINGS_SECTIONS.VOICE.title
@@ -517,6 +521,67 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 		],
 		slug: SETTINGS_SECTION_SLUGS.VOICE,
 		title: SETTINGS_SECTION_TITLES.VOICE
+	},
+	// Notifications
+	{
+		icon: Bell,
+		settings: [
+			{
+				defaultValue: false,
+				help: 'Show a system notification when a conversation needs you. The browser asks for permission once.',
+				key: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				label: 'System notifications',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'The model or the agent finished and waits for your next message.',
+				key: SETTINGS_KEYS.NOTIFY_RESPONSE_COMPLETE,
+				label: 'Reply finished',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'The agent wants to run a tool and waits for you to allow it.',
+				key: SETTINGS_KEYS.NOTIFY_PERMISSION_REQUEST,
+				label: 'Tool permission request',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'The agent reached its turn limit and waits for you to let it go on.',
+				key: SETTINGS_KEYS.NOTIFY_CONTINUE_REQUEST,
+				label: 'Turn limit reached',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'A reply stopped with an error.',
+				key: SETTINGS_KEYS.NOTIFY_ERROR,
+				label: 'Error',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: false,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'Notify also about the conversation you are looking at.',
+				key: SETTINGS_KEYS.NOTIFY_WHEN_ON_SCREEN,
+				label: 'Conversation on screen',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			}
+		],
+		slug: SETTINGS_SECTION_SLUGS.NOTIFICATIONS,
+		title: SETTINGS_SECTION_TITLES.NOTIFICATIONS
 	},
 	// MCP Servers (non-UI config object)
 	{
