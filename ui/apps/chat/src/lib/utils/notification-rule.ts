@@ -1,13 +1,13 @@
 import type { DoneReason } from '@ggml-org/llama-harness';
-import type { NotificationEvent } from '#lib/enums/index.ts';
+import { HarnessDoneReason, NotificationEvent } from '#lib/enums/index.ts';
 import type { NotificationContext } from '#lib/types/index.ts';
 
 /**
  * The event an ended agent run stands for, or undefined when that ending needs no attention.
  */
 export function notificationEventForDoneReason(reason: DoneReason): NotificationEvent | undefined {
-	// TODO(ibockowsky): map the reasons that leave the agent waiting for the user
-	void reason;
+	// every other ending is the user's own doing: a stop, a new message, a declined continue prompt
+	if (reason === HarnessDoneReason.COMPLETE) return NotificationEvent.RESPONSE_COMPLETE;
 
 	return undefined;
 }
@@ -16,8 +16,12 @@ export function notificationEventForDoneReason(reason: DoneReason): Notification
  * Whether an event becomes a system notification.
  */
 export function shouldNotify(context: NotificationContext): boolean {
-	// TODO(ibockowsky): the rule
-	void context;
+	if (!context.isEventEnabled) return false;
 
-	return false;
+	if (!context.isActiveConversation) return true;
+
+	// a visible tab in a window without focus is not being looked at
+	const isOnScreen = context.isDocumentVisible && context.hasWindowFocus;
+
+	return !isOnScreen || context.notifyWhenOnScreen;
 }
