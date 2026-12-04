@@ -70,8 +70,9 @@ export { default as SettingsChatVoiceTab } from './SettingsChat/SettingsChatVoic
 /**
  * **SettingsChatNotificationsTab** - Notifications section of the settings
  *
- * The registry's notification fields, disabled with the reason when the browser
- * cannot show notifications for this page.
+ * Whether and where the app notifies, the system notification fields with a test
+ * button (disabled with the reason when the browser cannot show notifications for
+ * this page), and the event fields.
  */
 export { default as SettingsChatNotificationsTab } from './SettingsChat/SettingsChatNotificationsTab.svelte';
 

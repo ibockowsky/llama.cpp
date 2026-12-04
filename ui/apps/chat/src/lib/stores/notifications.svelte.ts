@@ -1,13 +1,15 @@
 /**
- * notificationsStore - System notifications for conversations that need the user
+ * notificationsStore - System notifications and in-app notices for conversations that need the user
  *
  * Holds the browser's permission for the page and shows a notification of the operating system
- * when a conversation ends a reply, asks for input or stops with an error. Which events are
- * shown is decided by `shouldNotify`; this store only gathers what the rule reads.
+ * when a conversation ends a reply, asks for input or stops with an error, plus a notice inside
+ * the app. Which events are shown is decided by `shouldNotify` and `shouldShowInAppNotice`; this
+ * store only gathers what the rules read.
  */
 
 import {
 	NOTIFICATION_EVENT_SETTING_KEYS,
+	NOTIFICATION_IN_APP_DURATION_MS,
 	NOTIFICATION_TEXT,
 	SETTINGS_KEYS
 } from '#lib/constants/index.ts';
@@ -17,9 +19,15 @@ import { RouterService } from '#lib/services/router.service.ts';
 import { conversationsStore } from '#lib/stores/conversations/index.svelte.ts';
 import { settingsStore } from '#lib/stores/settings/index.svelte.ts';
 import type { NotificationContext } from '#lib/types/index.ts';
-import { shouldNotify } from '#lib/utils/notification-rule.ts';
+import {
+	channelShowsInApp,
+	channelShowsSystem,
+	readNotificationChannel
+} from '#lib/utils/notification-channel.ts';
+import { shouldNotify, shouldShowInAppNotice } from '#lib/utils/notification-rule.ts';
 import { goto } from '$app/navigation';
 import { SvelteMap } from 'svelte/reactivity';
+import { toast } from 'svelte-sonner';
 
 function readPermission(): NotificationPermissionState {
 	// a page outside a secure context has the API, but can never be granted
@@ -33,6 +41,42 @@ function readPermission(): NotificationPermissionState {
 	);
 }
 
+function readContext(event: NotificationEvent, conversationId: string): NotificationContext {
+	const config = settingsStore.config;
+
+	return {
+		event,
+		hasWindowFocus: document.hasFocus(),
+		isActiveConversation: conversationsStore.activeConversation?.id === conversationId,
+		isDocumentVisible: !document.hidden,
+		isEventEnabled: Boolean(config[NOTIFICATION_EVENT_SETTING_KEYS[event]]),
+		notifyWhenOnScreen: Boolean(config[SETTINGS_KEYS.NOTIFY_WHEN_ON_SCREEN])
+	};
+}
+
+function conversationTitle(conversationId: string): string {
+	const conversation = conversationsStore.conversations.find(({ id }) => id === conversationId);
+
+	return conversation?.name || NOTIFICATION_TEXT.UNTITLED;
+}
+
+function openConversation(conversationId: string): void {
+	goto(RouterService.chat(conversationId)).catch((error: unknown) => {
+		console.error('Failed to open the conversation of a notification:', error);
+	});
+}
+
+function createNotification(title: string, body: string): Notification | undefined {
+	try {
+		return new Notification(title, { body });
+	} catch (error) {
+		// some browsers only take notifications from a service worker
+		console.warn('Failed to show a notification:', error);
+
+		return undefined;
+	}
+}
+
 class NotificationsStore {
 	permission = $state(readPermission());
 
@@ -44,29 +88,27 @@ class NotificationsStore {
 		return this.permission !== NotificationPermissionState.UNSUPPORTED;
 	}
 
-	/** Shows a notification for an event of a conversation, when the settings and the rule allow it */
+	/** Shows a system notification, an in-app notice or both for an event of a conversation, as the settings and the rules allow */
 	notify(event: NotificationEvent, conversationId: string): void {
 		const config = settingsStore.config;
 
 		if (!config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
 
-		// the user may have changed it in the browser since the page asked
-		this.permission = readPermission();
+		const channel = readNotificationChannel(config[SETTINGS_KEYS.NOTIFICATION_CHANNEL]);
+		const context = readContext(event, conversationId);
+		const title = conversationTitle(conversationId);
 
-		if (this.permission !== NotificationPermissionState.GRANTED) return;
+		if (channelShowsSystem(channel)) this.notifySystem(context, title, conversationId);
 
-		const context: NotificationContext = {
-			event,
-			hasWindowFocus: document.hasFocus(),
-			isActiveConversation: conversationsStore.activeConversation?.id === conversationId,
-			isDocumentVisible: !document.hidden,
-			isEventEnabled: Boolean(config[NOTIFICATION_EVENT_SETTING_KEYS[event]]),
-			notifyWhenOnScreen: Boolean(config[SETTINGS_KEYS.NOTIFY_WHEN_ON_SCREEN])
-		};
+		if (!channelShowsInApp(channel)) return;
 
-		if (!shouldNotify(context)) return;
+		if (!shouldShowInAppNotice(context)) return;
 
-		this.show(event, conversationId);
+		toast.info(title, {
+			action: { label: NOTIFICATION_TEXT.OPEN, onClick: () => openConversation(conversationId) },
+			description: NOTIFICATION_TEXT.BODY[event],
+			duration: NOTIFICATION_IN_APP_DURATION_MS
+		});
 	}
 
 	/** Asks the browser for the permission. Call it from a click: browsers ignore it otherwise. */
@@ -79,21 +121,32 @@ class NotificationsStore {
 		return this.permission;
 	}
 
-	private show(event: NotificationEvent, conversationId: string): void {
-		const conversation = conversationsStore.conversations.find(({ id }) => id === conversationId);
-
-		let notification: Notification;
-
-		try {
-			notification = new Notification(conversation?.name || NOTIFICATION_TEXT.UNTITLED, {
-				body: NOTIFICATION_TEXT.BODY[event]
-			});
-		} catch (error) {
-			// some browsers only take notifications from a service worker
-			console.warn('Failed to show a notification:', error);
-
-			return;
+	/** Shows a notification outside the rules, so the user sees whether the system lets it through. Call it from a click. */
+	async sendTest(): Promise<NotificationPermissionState> {
+		if (readPermission() === NotificationPermissionState.DEFAULT) {
+			await this.requestPermission();
+		} else {
+			this.permission = readPermission();
 		}
+
+		if (this.permission === NotificationPermissionState.GRANTED) {
+			createNotification(NOTIFICATION_TEXT.UNTITLED, NOTIFICATION_TEXT.TEST_BODY);
+		}
+
+		return this.permission;
+	}
+
+	private notifySystem(context: NotificationContext, title: string, conversationId: string): void {
+		// the user may have changed it in the browser since the page asked
+		this.permission = readPermission();
+
+		if (this.permission !== NotificationPermissionState.GRANTED) return;
+
+		if (!shouldNotify(context)) return;
+
+		const notification = createNotification(title, NOTIFICATION_TEXT.BODY[context.event]);
+
+		if (!notification) return;
 
 		this.shown.get(conversationId)?.close();
 		this.shown.set(conversationId, notification);
@@ -101,9 +154,7 @@ class NotificationsStore {
 		notification.addEventListener('click', () => {
 			window.focus();
 			notification.close();
-			goto(RouterService.chat(conversationId)).catch((error: unknown) => {
-				console.error('Failed to open the conversation of a notification:', error);
-			});
+			openConversation(conversationId);
 		});
 		notification.addEventListener('close', () => {
 			if (this.shown.get(conversationId) === notification) this.shown.delete(conversationId);

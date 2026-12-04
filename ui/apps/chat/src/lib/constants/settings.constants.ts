@@ -9,6 +9,7 @@ import { VOICE_TRANSCRIPTION_MODEL_AUTO } from './voice.constants';
 import { FILE_GLOB_SEARCH_PICKERS } from './working-directory.constants';
 import { TOOL_CALL_SHOWN_ARG_DEFAULT } from '@ggml-org/llama-harness';
 import { VOICE_MICROPHONE_AUTO } from '@ggml-org/llama-voice';
+import AppWindow from '@lucide/svelte/icons/app-window';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
 import Bell from '@lucide/svelte/icons/bell';
 import Code from '@lucide/svelte/icons/code';
@@ -22,7 +23,12 @@ import PencilRuler from '@lucide/svelte/icons/pencil-ruler';
 import SlidersVertical from '@lucide/svelte/icons/sliders-vertical';
 import Sun from '@lucide/svelte/icons/sun';
 import TextCursorInput from '@lucide/svelte/icons/text-cursor-input';
-import { SettingsPlatform, SyncableParameterType, VoiceInputMode } from '#lib/enums/index.ts';
+import {
+	NotificationChannel,
+	SettingsPlatform,
+	SyncableParameterType,
+	VoiceInputMode
+} from '#lib/enums/index.ts';
 import { SettingsFieldType } from '#lib/enums/settings.enums.ts';
 import { ColorMode } from '#lib/enums/ui.enums.ts';
 import type {
@@ -528,15 +534,37 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 		settings: [
 			{
 				defaultValue: false,
-				help: 'Show a system notification when a conversation needs you. The browser asks for permission once.',
+				help: 'Tell you when a conversation needs you.',
 				key: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
-				label: 'System notifications',
+				label: 'Notifications',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: NotificationChannel.BOTH,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'System notifications show outside the browser and need its permission. In-app notices show in the tab or installed app you are looking at.',
+				key: SETTINGS_KEYS.NOTIFICATION_CHANNEL,
+				label: 'Show as',
+				options: [
+					{ icon: Bell, label: 'System and in-app', value: NotificationChannel.BOTH },
+					{ icon: Monitor, label: 'System only', value: NotificationChannel.SYSTEM },
+					{ icon: AppWindow, label: 'In-app only', value: NotificationChannel.IN_APP }
+				],
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.SELECT
+			},
+			{
+				defaultValue: false,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'Notify also about the conversation you are looking at.',
+				key: SETTINGS_KEYS.NOTIFY_WHEN_ON_SCREEN,
+				label: 'Conversation on screen',
 				platform: SettingsPlatform.DESKTOP,
 				type: SettingsFieldType.CHECKBOX
 			},
 			{
 				defaultValue: true,
-				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
 				help: 'The model or the agent finished and waits for your next message.',
 				key: SETTINGS_KEYS.NOTIFY_RESPONSE_COMPLETE,
 				label: 'Reply finished',
@@ -545,7 +573,6 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 			},
 			{
 				defaultValue: true,
-				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
 				help: 'The agent wants to run a tool and waits for you to allow it.',
 				key: SETTINGS_KEYS.NOTIFY_PERMISSION_REQUEST,
 				label: 'Tool permission request',
@@ -554,7 +581,6 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 			},
 			{
 				defaultValue: true,
-				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
 				help: 'The agent reached its turn limit and waits for you to let it go on.',
 				key: SETTINGS_KEYS.NOTIFY_CONTINUE_REQUEST,
 				label: 'Turn limit reached',
@@ -563,19 +589,9 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 			},
 			{
 				defaultValue: true,
-				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
 				help: 'A reply stopped with an error.',
 				key: SETTINGS_KEYS.NOTIFY_ERROR,
 				label: 'Error',
-				platform: SettingsPlatform.DESKTOP,
-				type: SettingsFieldType.CHECKBOX
-			},
-			{
-				defaultValue: false,
-				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
-				help: 'Notify also about the conversation you are looking at.',
-				key: SETTINGS_KEYS.NOTIFY_WHEN_ON_SCREEN,
-				label: 'Conversation on screen',
 				platform: SettingsPlatform.DESKTOP,
 				type: SettingsFieldType.CHECKBOX
 			}

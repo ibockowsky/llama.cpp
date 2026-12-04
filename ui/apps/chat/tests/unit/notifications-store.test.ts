@@ -1,17 +1,36 @@
 // The notifications store against a fake Notification: what the permission reads as, what
-// keeps a notification from showing, and what a shown one does when it is clicked or replaced.
+// keeps a notification from showing, what a shown one does when it is clicked or replaced,
+// when an in-app notice goes with it, and the test notification of the settings.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const shouldNotify = vi.fn(() => true);
+const shouldShowInAppNotice = vi.fn(() => true);
 const goto = vi.fn(async () => {});
+const toastInfo = vi.fn();
 
 vi.mock('#lib/services/database.service.ts', () => ({ DatabaseService: {} }));
-vi.mock('#lib/utils/notification-rule.ts', () => ({ shouldNotify }));
+vi.mock('#lib/utils/notification-rule.ts', () => ({ shouldNotify, shouldShowInAppNotice }));
 vi.mock('$app/navigation', () => ({ goto }));
+vi.mock('svelte-sonner', () => ({
+	toast: Object.assign(vi.fn(), {
+		error: vi.fn(),
+		info: toastInfo,
+		success: vi.fn(),
+		warning: vi.fn()
+	})
+}));
 
-import { NOTIFICATION_TEXT, SETTINGS_KEYS } from '#lib/constants/index.ts';
-import { NotificationEvent, NotificationPermissionState } from '#lib/enums/index.ts';
+import {
+	NOTIFICATION_IN_APP_DURATION_MS,
+	NOTIFICATION_TEXT,
+	SETTINGS_KEYS
+} from '#lib/constants/index.ts';
+import {
+	NotificationChannel,
+	NotificationEvent,
+	NotificationPermissionState
+} from '#lib/enums/index.ts';
 import { RouterService } from '#lib/services/router.service.ts';
 import type { DatabaseConversation } from '#lib/types/database.js';
 
@@ -37,7 +56,7 @@ class FakeNotification extends EventTarget {
 const focus = vi.fn();
 
 // the store reads the permission when its module loads, so each test loads it after its stubs
-async function loadStores(enabled = true) {
+async function loadStores(enabled = true, channel = NotificationChannel.SYSTEM) {
 	vi.resetModules();
 
 	const { conversationsStore } = await import('#lib/stores/conversations/index.svelte.ts');
@@ -51,6 +70,7 @@ async function loadStores(enabled = true) {
 	conversationsStore.conversations = [{ id: CONV_ID, name: CONV_NAME } as DatabaseConversation];
 	settingsStore.config = {
 		...settingsStore.config,
+		[SETTINGS_KEYS.NOTIFICATION_CHANNEL]: channel,
 		[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]: enabled,
 		[SETTINGS_KEYS.NOTIFY_ERROR]: false
 	};
@@ -62,7 +82,10 @@ beforeEach(() => {
 	FakeNotification.instances = [];
 	FakeNotification.permission = 'granted';
 	shouldNotify.mockClear().mockReturnValue(true);
+	shouldShowInAppNotice.mockClear().mockReturnValue(true);
 	goto.mockClear();
+	toastInfo.mockClear();
+	FakeNotification.requestPermission.mockClear();
 	focus.mockClear();
 	vi.stubGlobal('Notification', FakeNotification);
 	vi.stubGlobal('isSecureContext', true);
@@ -221,5 +244,112 @@ describe('notificationsStore.notify', () => {
 		expect(focus).toHaveBeenCalledOnce();
 		expect(FakeNotification.instances[0].close).toHaveBeenCalledOnce();
 		expect(goto).toHaveBeenCalledWith(RouterService.chat(CONV_ID));
+	});
+});
+
+describe('notificationsStore in-app notice', () => {
+	it('reads nothing of the page when notifications are off', async () => {
+		const { notificationsStore } = await loadStores(false);
+
+		vi.stubGlobal('document', undefined);
+
+		expect(() =>
+			notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID)
+		).not.toThrow();
+		expect(shouldShowInAppNotice).not.toHaveBeenCalled();
+	});
+
+	it('shows no notice and asks no rule for system notifications only', async () => {
+		const { notificationsStore } = await loadStores(true, NotificationChannel.SYSTEM);
+
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(shouldShowInAppNotice).not.toHaveBeenCalled();
+		expect(toastInfo).not.toHaveBeenCalled();
+	});
+
+	it('shows the conversation title with the reason, and opens the conversation from its action', async () => {
+		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
+
+		notificationsStore.notify(NotificationEvent.PERMISSION_REQUEST, CONV_ID);
+
+		expect(toastInfo).toHaveBeenCalledWith(CONV_NAME, {
+			action: { label: NOTIFICATION_TEXT.OPEN, onClick: expect.any(Function) },
+			description: NOTIFICATION_TEXT.BODY[NotificationEvent.PERMISSION_REQUEST],
+			duration: NOTIFICATION_IN_APP_DURATION_MS
+		});
+
+		toastInfo.mock.calls[0][1].action.onClick();
+
+		expect(goto).toHaveBeenCalledWith(RouterService.chat(CONV_ID));
+	});
+
+	it('shows only the notice for in-app notices only', async () => {
+		const { notificationsStore } = await loadStores(true, NotificationChannel.IN_APP);
+
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(shouldNotify).not.toHaveBeenCalled();
+		expect(FakeNotification.instances).toEqual([]);
+		expect(toastInfo).toHaveBeenCalledOnce();
+	});
+
+	it('still shows the notice when the permission is refused', async () => {
+		FakeNotification.permission = 'denied';
+
+		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
+
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(FakeNotification.instances).toEqual([]);
+		expect(toastInfo).toHaveBeenCalledOnce();
+	});
+
+	it('shows nothing when the rule says no', async () => {
+		shouldShowInAppNotice.mockReturnValue(false);
+
+		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
+
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(toastInfo).not.toHaveBeenCalled();
+	});
+});
+
+describe('notificationsStore.sendTest', () => {
+	it('shows a notification without the settings or the rule', async () => {
+		const { notificationsStore } = await loadStores(false);
+
+		expect(await notificationsStore.sendTest()).toBe(NotificationPermissionState.GRANTED);
+		expect(shouldNotify).not.toHaveBeenCalled();
+		expect(FakeNotification.instances).toHaveLength(1);
+		expect(FakeNotification.instances[0].title).toBe(NOTIFICATION_TEXT.UNTITLED);
+		expect(FakeNotification.instances[0].options?.body).toBe(NOTIFICATION_TEXT.TEST_BODY);
+	});
+
+	it('asks for the permission first when the user has not answered yet', async () => {
+		FakeNotification.permission = 'default';
+
+		const { notificationsStore } = await loadStores();
+
+		FakeNotification.requestPermission.mockImplementationOnce(async () => {
+			FakeNotification.permission = 'granted';
+
+			return FakeNotification.permission;
+		});
+
+		expect(await notificationsStore.sendTest()).toBe(NotificationPermissionState.GRANTED);
+		expect(FakeNotification.requestPermission).toHaveBeenCalledOnce();
+		expect(FakeNotification.instances).toHaveLength(1);
+	});
+
+	it('shows nothing when the permission is refused', async () => {
+		FakeNotification.permission = 'denied';
+
+		const { notificationsStore } = await loadStores();
+
+		expect(await notificationsStore.sendTest()).toBe(NotificationPermissionState.DENIED);
+		expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
+		expect(FakeNotification.instances).toEqual([]);
 	});
 });

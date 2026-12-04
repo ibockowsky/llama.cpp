@@ -44,6 +44,7 @@ export const SETTINGS_KEYS = {
 	MENTION_SEARCH_MAX_DEPTH: 'mentionSearchMaxDepth',
 	MIN_P: 'min_p',
 	// Notifications
+	NOTIFICATION_CHANNEL: 'notificationChannel',
 	NOTIFICATIONS_ENABLED: 'notificationsEnabled',
 	NOTIFY_CONTINUE_REQUEST: 'notifyContinueRequest',
 	NOTIFY_ERROR: 'notifyError',

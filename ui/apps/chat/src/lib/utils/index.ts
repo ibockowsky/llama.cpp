@@ -441,4 +441,14 @@ export {
 	type VoiceModeResolution
 } from './voice-mode';
 
-export { notificationEventForDoneReason, shouldNotify } from './notification-rule';
+export {
+	notificationEventForDoneReason,
+	shouldNotify,
+	shouldShowInAppNotice
+} from './notification-rule';
+export {
+	channelShowsInApp,
+	channelShowsSystem,
+	disableSystemChannels,
+	readNotificationChannel
+} from './notification-channel';

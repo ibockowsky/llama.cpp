@@ -1,7 +1,6 @@
 import type { ChatMessagePromptProgress, ChatMessageTimings } from './chat';
 import type { DatabaseMessageExtra } from './database';
 import type { OpenAIToolDefinition } from './mcp';
-import type { Icon } from '@lucide/svelte';
 import type { SETTING_CONFIG_DEFAULT, SETTINGS_SECTION_TITLES } from '#lib/constants/index.ts';
 import type {
 	ParameterSource,
@@ -55,6 +54,15 @@ export interface SettingsSectionEntry {
 	settings: SettingsEntry[];
 }
 
+/** An option of a SELECT field. */
+export interface SettingsFieldOption {
+	value: string;
+	label: string;
+	icon?: Component;
+	/** Why the option cannot be picked right now; the option is disabled and shows this in a tooltip. */
+	disabledReason?: string;
+}
+
 export interface SettingsFieldConfig {
 	key: string;
 	label: string;
@@ -68,7 +76,7 @@ export interface SettingsFieldConfig {
 	dependsOn?: string;
 	platform?: SettingsPlatform;
 	help?: string;
-	options?: Array<{ value: string; label: string; icon?: typeof Icon }>;
+	options?: SettingsFieldOption[];
 	/** Options rendered for RADIO fields. Each entry maps a `value` (the radio's selected value) to the underlying config `key` whose boolean state mirrors it. */
 	radioOptions?: Array<{ value: string; label: string; key: string; isExperimental?: boolean }>;
 }

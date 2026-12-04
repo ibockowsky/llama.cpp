@@ -20,7 +20,7 @@
 		SETTINGS_SECTION_SLUGS,
 		settingsChatSections
 	} from '#lib/constants/index.ts';
-	import { NotificationPermissionState } from '#lib/enums/index.ts';
+	import { NotificationChannel, NotificationPermissionState } from '#lib/enums/index.ts';
 	import { ColorMode } from '#lib/enums/ui.enums.ts';
 	import { agenticMode } from '#lib/stores/agentic-mode.svelte.ts';
 	import {
@@ -31,7 +31,12 @@
 		settingsStore
 	} from '#lib/stores/index.ts';
 	import type { SettingsSection, SettingsSectionTitle } from '#lib/types/index.ts';
-	import { isSettingShownOn, settingsSectionsShownOn } from '#lib/utils/index.ts';
+	import {
+		channelShowsSystem,
+		isSettingShownOn,
+		readNotificationChannel,
+		settingsSectionsShownOn
+	} from '#lib/utils/index.ts';
 	import { setMode } from 'mode-watcher';
 	import { tick } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -139,18 +144,33 @@
 			if (value === true) localConfig[SETTINGS_KEYS.SHOW_MODELS_MANAGER] = true;
 		}
 
-		// the browser only asks inside the click that ticks the box
-		if (key === SETTINGS_KEYS.NOTIFICATIONS_ENABLED && value === true) {
-			notificationsStore
-				.requestPermission()
-				.then((permission) => {
-					if (permission !== NotificationPermissionState.GRANTED) localConfig[key] = false;
-				})
-				.catch((error: unknown) => {
-					console.error('Failed to ask for the notification permission:', error);
-					localConfig[key] = false;
-				});
+		// the browser only asks inside the click that turns system notifications on
+		if (key === SETTINGS_KEYS.NOTIFICATIONS_ENABLED || key === SETTINGS_KEYS.NOTIFICATION_CHANNEL) {
+			askForSystemNotifications();
 		}
+	}
+
+	function askForSystemNotifications() {
+		const channel = readNotificationChannel(localConfig[SETTINGS_KEYS.NOTIFICATION_CHANNEL]);
+
+		if (!localConfig[SETTINGS_KEYS.NOTIFICATIONS_ENABLED] || !channelShowsSystem(channel)) return;
+
+		if (notificationsStore.permission === NotificationPermissionState.GRANTED) return;
+
+		// system notifications cannot be on without the permission: keep only the in-app ones
+		notificationsStore
+			.requestPermission()
+			.then((permission) => {
+				if (permission !== NotificationPermissionState.GRANTED) keepInAppNotificationsOnly();
+			})
+			.catch((error: unknown) => {
+				console.error('Failed to ask for the notification permission:', error);
+				keepInAppNotificationsOnly();
+			});
+	}
+
+	function keepInAppNotificationsOnly() {
+		localConfig[SETTINGS_KEYS.NOTIFICATION_CHANNEL] = NotificationChannel.IN_APP;
 	}
 
 	function handleReset() {

@@ -139,4 +139,8 @@ export { ChatFormVoiceState, VoiceInputMode, VoiceMode, VoiceModelRole } from '.
 
 export { AddSheetPage, ModelsSheetPage, SettingsSheetPage } from './sheet.enums';
 
-export { NotificationEvent, NotificationPermissionState } from './notification.enums';
+export {
+	NotificationChannel,
+	NotificationEvent,
+	NotificationPermissionState
+} from './notification.enums';

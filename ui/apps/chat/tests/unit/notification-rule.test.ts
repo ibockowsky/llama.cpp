@@ -1,9 +1,13 @@
-// The two decisions of the notification rule: which ending of an agent run is an event, and
-// which event becomes a notification.
+// The decisions of the notification rule: which ending of an agent run is an event, which
+// event becomes a notification, and which becomes an in-app notice.
 
 import { HarnessDoneReason, NotificationEvent } from '#lib/enums/index.ts';
 import type { NotificationContext } from '#lib/types/index.ts';
-import { notificationEventForDoneReason, shouldNotify } from '#lib/utils/index.ts';
+import {
+	notificationEventForDoneReason,
+	shouldNotify,
+	shouldShowInAppNotice
+} from '#lib/utils/index.ts';
 import { describe, expect, it } from 'vitest';
 
 // the open conversation, looked at, with the event on and no wish to hear about it on screen
@@ -58,5 +62,29 @@ describe('shouldNotify', () => {
 
 	it('says yes for the open conversation in a visible tab when the user asked for it', () => {
 		expect(shouldNotify({ ...ON_SCREEN, notifyWhenOnScreen: true })).toBe(true);
+	});
+});
+
+describe('shouldShowInAppNotice', () => {
+	// another conversation finished while the user looks at this tab
+	const OTHER_ON_SCREEN: NotificationContext = { ...ON_SCREEN, isActiveConversation: false };
+
+	it('says yes for another conversation while the user looks at the tab', () => {
+		expect(shouldShowInAppNotice(OTHER_ON_SCREEN)).toBe(true);
+	});
+
+	it('says no for an event that is turned off', () => {
+		expect(shouldShowInAppNotice({ ...OTHER_ON_SCREEN, isEventEnabled: false })).toBe(false);
+	});
+
+	it('says no for the conversation on screen', () => {
+		expect(shouldShowInAppNotice({ ...OTHER_ON_SCREEN, isActiveConversation: true })).toBe(false);
+	});
+
+	it.each([
+		['a hidden tab', { isDocumentVisible: false }],
+		['a window without focus', { hasWindowFocus: false }]
+	])('says no in %s, where nobody sees it', (_, change) => {
+		expect(shouldShowInAppNotice({ ...OTHER_ON_SCREEN, ...change })).toBe(false);
 	});
 });

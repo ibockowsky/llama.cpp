@@ -1,4 +1,13 @@
 /**
+ * Where the app tells the user about an event: a system notification, a notice in the app, or both.
+ */
+export enum NotificationChannel {
+	BOTH = 'both',
+	IN_APP = 'in_app',
+	SYSTEM = 'system'
+}
+
+/**
  * What makes a conversation ask for the user's attention.
  */
 export enum NotificationEvent {

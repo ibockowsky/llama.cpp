@@ -25,3 +25,14 @@ export function shouldNotify(context: NotificationContext): boolean {
 
 	return !isOnScreen || context.notifyWhenOnScreen;
 }
+
+/**
+ * Whether an event becomes a notice inside the app. It shows in the tab the user looks at, about a conversation that tab does not show.
+ */
+export function shouldShowInAppNotice(context: NotificationContext): boolean {
+	if (!context.isEventEnabled) return false;
+
+	const isOnScreen = context.isDocumentVisible && context.hasWindowFocus;
+
+	return isOnScreen && !context.isActiveConversation;
+}
