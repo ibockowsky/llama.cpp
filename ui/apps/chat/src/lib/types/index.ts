@@ -264,4 +264,8 @@ export type { ReasoningEffortLevel } from './reasoning';
 export type { SplashDimensions } from './splash';
 
 // Notifications
-export type { NotificationContext } from './notification';
+export type {
+	InAppNoticeContext,
+	NotificationBroadcast,
+	NotificationContext
+} from './notification';

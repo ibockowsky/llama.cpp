@@ -3,22 +3,33 @@
  *
  * Holds the browser's permission for the page and shows a notification of the operating system
  * when a conversation ends a reply, asks for input or stops with an error, plus a notice inside
- * the app. Which events are shown is decided by `shouldNotify` and `shouldShowInAppNotice`; this
- * store only gathers what the rules read.
+ * the app. Events are passed to the other tabs of the app too, so the tab the user looks at can
+ * show the notice. Which events are shown is decided by `shouldNotify` and `shouldShowInAppNotice`;
+ * this store only gathers what the rules read.
  */
 
 import {
+	NOTIFICATION_BROADCAST_CHANNEL,
 	NOTIFICATION_EVENT_SETTING_KEYS,
 	NOTIFICATION_IN_APP_DURATION_MS,
 	NOTIFICATION_TEXT,
 	SETTINGS_KEYS
 } from '#lib/constants/index.ts';
-import { type NotificationEvent, NotificationPermissionState } from '#lib/enums/index.ts';
+import {
+	type NotificationChannel,
+	type NotificationEvent,
+	NotificationPermissionState
+} from '#lib/enums/index.ts';
 import { RouterService } from '#lib/services/router.service.ts';
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { conversationsStore } from '#lib/stores/conversations/index.svelte.ts';
 import { settingsStore } from '#lib/stores/settings/index.svelte.ts';
-import type { NotificationContext } from '#lib/types/index.ts';
+import type {
+	InAppNoticeContext,
+	NotificationBroadcast,
+	NotificationContext
+} from '#lib/types/index.ts';
+import { isNotificationBroadcast } from '#lib/utils/notification-broadcast.ts';
 import {
 	channelShowsInApp,
 	channelShowsSystem,
@@ -39,6 +50,10 @@ function readPermission(): NotificationPermissionState {
 		Object.values(NotificationPermissionState).find((state) => state === Notification.permission) ??
 		NotificationPermissionState.UNSUPPORTED
 	);
+}
+
+function readChannel(): NotificationChannel {
+	return readNotificationChannel(settingsStore.config[SETTINGS_KEYS.NOTIFICATION_CHANNEL]);
 }
 
 function readContext(event: NotificationEvent, conversationId: string): NotificationContext {
@@ -80,6 +95,8 @@ function createNotification(title: string, body: string): Notification | undefin
 class NotificationsStore {
 	permission = $state(readPermission());
 
+	private channel: BroadcastChannel | undefined;
+
 	// the notification shown last for each conversation, closed when the next one replaces it
 	private shown = new SvelteMap<string, Notification>();
 
@@ -88,27 +105,35 @@ class NotificationsStore {
 		return this.permission !== NotificationPermissionState.UNSUPPORTED;
 	}
 
-	/** Shows a system notification, an in-app notice or both for an event of a conversation, as the settings and the rules allow */
+	/** Takes the events of the other tabs of the app, and passes this tab's to them, until the returned function is called */
+	listen(): () => void {
+		if (!('BroadcastChannel' in globalThis)) return () => {};
+
+		const channel = new BroadcastChannel(NOTIFICATION_BROADCAST_CHANNEL);
+
+		channel.addEventListener('message', ({ data }) => this.receive(data));
+		this.channel = channel;
+
+		return () => {
+			channel.close();
+
+			if (this.channel === channel) this.channel = undefined;
+		};
+	}
+
+	/** Shows a system notification, an in-app notice or both for an event of a conversation, as the settings and the rules allow, and passes the event to the other tabs */
 	notify(event: NotificationEvent, conversationId: string): void {
-		const config = settingsStore.config;
+		// all tabs share the settings, so with notifications off no tab shows anything
+		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
 
-		if (!config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
-
-		const channel = readNotificationChannel(config[SETTINGS_KEYS.NOTIFICATION_CHANNEL]);
 		const context = readContext(event, conversationId);
 		const title = conversationTitle(conversationId);
+		const broadcast: NotificationBroadcast = { conversationId, event, title };
 
-		if (channelShowsSystem(channel)) this.notifySystem(context, title, conversationId);
+		if (channelShowsSystem(readChannel())) this.notifySystem(context, title, conversationId);
 
-		if (!channelShowsInApp(channel)) return;
-
-		if (!shouldShowInAppNotice(context)) return;
-
-		toast.info(title, {
-			action: { label: NOTIFICATION_TEXT.OPEN, onClick: () => openConversation(conversationId) },
-			description: NOTIFICATION_TEXT.BODY[event],
-			duration: NOTIFICATION_IN_APP_DURATION_MS
-		});
+		this.channel?.postMessage(broadcast);
+		this.notifyInApp({ ...context, isFromOtherTab: false }, title, conversationId);
 	}
 
 	/** Asks the browser for the permission. Call it from a click: browsers ignore it otherwise. */
@@ -136,6 +161,20 @@ class NotificationsStore {
 		return this.permission;
 	}
 
+	private notifyInApp(context: InAppNoticeContext, title: string, conversationId: string): void {
+		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
+
+		if (!channelShowsInApp(readChannel())) return;
+
+		if (!shouldShowInAppNotice(context)) return;
+
+		toast.info(title, {
+			action: { label: NOTIFICATION_TEXT.OPEN, onClick: () => openConversation(conversationId) },
+			description: NOTIFICATION_TEXT.BODY[context.event],
+			duration: NOTIFICATION_IN_APP_DURATION_MS
+		});
+	}
+
 	private notifySystem(context: NotificationContext, title: string, conversationId: string): void {
 		// the user may have changed it in the browser since the page asked
 		this.permission = readPermission();
@@ -159,6 +198,18 @@ class NotificationsStore {
 		notification.addEventListener('close', () => {
 			if (this.shown.get(conversationId) === notification) this.shown.delete(conversationId);
 		});
+	}
+
+	private receive(data: unknown): void {
+		if (!isNotificationBroadcast(data)) return;
+
+		const { conversationId, event, title } = data;
+
+		this.notifyInApp(
+			{ ...readContext(event, conversationId), isFromOtherTab: true },
+			title,
+			conversationId
+		);
 	}
 }
 

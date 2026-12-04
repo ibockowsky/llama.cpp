@@ -452,3 +452,4 @@ export {
 	disableSystemChannels,
 	readNotificationChannel
 } from './notification-channel';
+export { isNotificationBroadcast } from './notification-broadcast';

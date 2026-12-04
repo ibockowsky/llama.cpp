@@ -40,6 +40,9 @@ export const NOTIFICATION_IN_APP_CHANNELS: readonly NotificationChannel[] = [
 	NotificationChannel.IN_APP
 ];
 
+/** The channel on which the tabs of the app pass events to each other. */
+export const NOTIFICATION_BROADCAST_CHANNEL = 'llama-chat-notifications';
+
 /** How long an in-app notice stays on screen. */
 export const NOTIFICATION_IN_APP_DURATION_MS = 8 * MS_PER_SECOND;
 

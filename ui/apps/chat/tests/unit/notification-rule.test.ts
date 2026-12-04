@@ -2,7 +2,7 @@
 // event becomes a notification, and which becomes an in-app notice.
 
 import { HarnessDoneReason, NotificationEvent } from '#lib/enums/index.ts';
-import type { NotificationContext } from '#lib/types/index.ts';
+import type { InAppNoticeContext, NotificationContext } from '#lib/types/index.ts';
 import {
 	notificationEventForDoneReason,
 	shouldNotify,
@@ -67,7 +67,11 @@ describe('shouldNotify', () => {
 
 describe('shouldShowInAppNotice', () => {
 	// another conversation finished while the user looks at this tab
-	const OTHER_ON_SCREEN: NotificationContext = { ...ON_SCREEN, isActiveConversation: false };
+	const OTHER_ON_SCREEN: InAppNoticeContext = {
+		...ON_SCREEN,
+		isActiveConversation: false,
+		isFromOtherTab: false
+	};
 
 	it('says yes for another conversation while the user looks at the tab', () => {
 		expect(shouldShowInAppNotice(OTHER_ON_SCREEN)).toBe(true);
@@ -79,6 +83,16 @@ describe('shouldShowInAppNotice', () => {
 
 	it('says no for the conversation on screen', () => {
 		expect(shouldShowInAppNotice({ ...OTHER_ON_SCREEN, isActiveConversation: true })).toBe(false);
+	});
+
+	it('says yes for the conversation on screen when another tab runs it', () => {
+		expect(
+			shouldShowInAppNotice({
+				...OTHER_ON_SCREEN,
+				isActiveConversation: true,
+				isFromOtherTab: true
+			})
+		).toBe(true);
 	});
 
 	it.each([

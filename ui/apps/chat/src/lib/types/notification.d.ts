@@ -14,3 +14,17 @@ export interface NotificationContext {
 	/** The user asked for notifications about the conversation on screen too. */
 	notifyWhenOnScreen: boolean;
 }
+
+/** What the in-app notice rule knows about an event: the notification context and where the event came from. */
+export interface InAppNoticeContext extends NotificationContext {
+	/** The event happened in another tab of the app, which passed it on. */
+	isFromOtherTab: boolean;
+}
+
+/** An event one tab passes to the other tabs of the app, so the one the user looks at can show a notice. */
+export interface NotificationBroadcast {
+	conversationId: string;
+	event: NotificationEvent;
+	/** The title of the conversation, which the other tab may not have loaded yet. */
+	title: string;
+}

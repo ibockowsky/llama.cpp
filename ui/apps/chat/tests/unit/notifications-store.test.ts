@@ -1,6 +1,7 @@
 // The notifications store against a fake Notification: what the permission reads as, what
 // keeps a notification from showing, what a shown one does when it is clicked or replaced,
-// when an in-app notice goes with it, and the test notification of the settings.
+// when an in-app notice goes with it, how events pass between tabs, and the test notification
+// of the settings.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,6 +23,7 @@ vi.mock('svelte-sonner', () => ({
 }));
 
 import {
+	NOTIFICATION_BROADCAST_CHANNEL,
 	NOTIFICATION_IN_APP_DURATION_MS,
 	NOTIFICATION_TEXT,
 	SETTINGS_KEYS
@@ -53,6 +55,21 @@ class FakeNotification extends EventTarget {
 	}
 }
 
+class FakeBroadcastChannel extends EventTarget {
+	close = vi.fn();
+	static instances: FakeBroadcastChannel[] = [];
+	postMessage = vi.fn();
+
+	constructor(public name: string) {
+		super();
+		FakeBroadcastChannel.instances.push(this);
+	}
+
+	receive(data: unknown) {
+		this.dispatchEvent(new MessageEvent('message', { data }));
+	}
+}
+
 const focus = vi.fn();
 
 // the store reads the permission when its module loads, so each test loads it after its stubs
@@ -81,6 +98,7 @@ async function loadStores(enabled = true, channel = NotificationChannel.SYSTEM) 
 beforeEach(() => {
 	FakeNotification.instances = [];
 	FakeNotification.permission = 'granted';
+	FakeBroadcastChannel.instances = [];
 	shouldNotify.mockClear().mockReturnValue(true);
 	shouldShowInAppNotice.mockClear().mockReturnValue(true);
 	goto.mockClear();
@@ -88,6 +106,7 @@ beforeEach(() => {
 	FakeNotification.requestPermission.mockClear();
 	focus.mockClear();
 	vi.stubGlobal('Notification', FakeNotification);
+	vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
 	vi.stubGlobal('isSecureContext', true);
 });
 
@@ -351,5 +370,72 @@ describe('notificationsStore.sendTest', () => {
 		expect(await notificationsStore.sendTest()).toBe(NotificationPermissionState.DENIED);
 		expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
 		expect(FakeNotification.instances).toEqual([]);
+	});
+});
+
+describe('notificationsStore between tabs', () => {
+	const BROADCAST = {
+		conversationId: CONV_ID,
+		event: NotificationEvent.RESPONSE_COMPLETE,
+		title: 'Named in the other tab'
+	};
+
+	it('passes each event on, with the title of the conversation', async () => {
+		const { notificationsStore } = await loadStores();
+
+		notificationsStore.listen();
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		const [channel] = FakeBroadcastChannel.instances;
+
+		expect(channel.name).toBe(NOTIFICATION_BROADCAST_CHANNEL);
+		expect(channel.postMessage).toHaveBeenCalledWith({ ...BROADCAST, title: CONV_NAME });
+	});
+
+	it('shows a notice for an event of another tab, under the title that tab sent', async () => {
+		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
+
+		notificationsStore.listen();
+		FakeBroadcastChannel.instances[0].receive(BROADCAST);
+
+		expect(shouldShowInAppNotice).toHaveBeenCalledWith(
+			expect.objectContaining({ isFromOtherTab: true })
+		);
+		expect(shouldNotify).not.toHaveBeenCalled();
+		expect(FakeNotification.instances).toEqual([]);
+		expect(toastInfo).toHaveBeenCalledWith(BROADCAST.title, expect.anything());
+	});
+
+	it('ignores a message it does not know', async () => {
+		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
+
+		notificationsStore.listen();
+		FakeBroadcastChannel.instances[0].receive({ ...BROADCAST, event: 'model_loaded' });
+
+		expect(shouldShowInAppNotice).not.toHaveBeenCalled();
+	});
+
+	it('closes the channel and stops passing events on when it is stopped', async () => {
+		const { notificationsStore } = await loadStores();
+		const stop = notificationsStore.listen();
+		const [channel] = FakeBroadcastChannel.instances;
+
+		stop();
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(channel.close).toHaveBeenCalledOnce();
+		expect(channel.postMessage).not.toHaveBeenCalled();
+	});
+
+	it('still notifies in a browser without the channel', async () => {
+		vi.stubGlobal('BroadcastChannel', undefined);
+		Reflect.deleteProperty(globalThis, 'BroadcastChannel');
+
+		const { notificationsStore } = await loadStores();
+
+		notificationsStore.listen()();
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(FakeNotification.instances).toHaveLength(1);
 	});
 });
