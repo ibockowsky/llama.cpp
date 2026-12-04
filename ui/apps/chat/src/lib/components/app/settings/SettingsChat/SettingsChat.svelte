@@ -35,6 +35,7 @@
 		channelShowsSystem,
 		isSettingShownOn,
 		readNotificationChannel,
+		readNotificationSound,
 		settingsSectionsShownOn
 	} from '#lib/utils/index.ts';
 	import { setMode } from 'mode-watcher';
@@ -147,6 +148,13 @@
 		// the browser only asks inside the click that turns system notifications on
 		if (key === SETTINGS_KEYS.NOTIFICATIONS_ENABLED || key === SETTINGS_KEYS.NOTIFICATION_CHANNEL) {
 			askForSystemNotifications();
+		}
+
+		// preview the newly picked sound inside the click gesture, which also unlocks audio
+		if (key === SETTINGS_KEYS.NOTIFICATION_SOUND) {
+			notificationsStore.previewSound(readNotificationSound(value)).catch((error: unknown) => {
+				console.error('Failed to preview the notification sound:', error);
+			});
 		}
 	}
 

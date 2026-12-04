@@ -267,5 +267,6 @@ export type { SplashDimensions } from './splash';
 export type {
 	InAppNoticeContext,
 	NotificationBroadcast,
-	NotificationContext
+	NotificationContext,
+	NotificationToneStep
 } from './notification';

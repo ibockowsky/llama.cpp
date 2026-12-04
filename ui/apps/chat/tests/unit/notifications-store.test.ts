@@ -8,15 +8,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const shouldNotify = vi.fn(() => true);
 const shouldShowInAppNotice = vi.fn(() => true);
 const goto = vi.fn(async () => {});
-const toastInfo = vi.fn();
+const toastCustom = vi.fn();
+const FakeNotificationToast = vi.fn();
+const playNotificationSound = vi.fn(async () => true);
 
+vi.mock('#lib/components/app/misc/NotificationToast.svelte', () => ({
+	default: FakeNotificationToast
+}));
 vi.mock('#lib/services/database.service.ts', () => ({ DatabaseService: {} }));
 vi.mock('#lib/utils/notification-rule.ts', () => ({ shouldNotify, shouldShowInAppNotice }));
+vi.mock('#lib/utils/notification-sound.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/utils/notification-sound.ts')>();
+
+	return { ...actual, playNotificationSound };
+});
 vi.mock('$app/navigation', () => ({ goto }));
 vi.mock('svelte-sonner', () => ({
 	toast: Object.assign(vi.fn(), {
+		custom: toastCustom,
 		error: vi.fn(),
-		info: toastInfo,
+		info: vi.fn(),
 		success: vi.fn(),
 		warning: vi.fn()
 	})
@@ -26,12 +37,15 @@ import {
 	NOTIFICATION_BROADCAST_CHANNEL,
 	NOTIFICATION_IN_APP_DURATION_MS,
 	NOTIFICATION_TEXT,
+	NOTIFICATION_TOAST_ID_PREFIX,
+	NOTIFICATION_TOAST_POSITION,
 	SETTINGS_KEYS
 } from '#lib/constants/index.ts';
 import {
 	NotificationChannel,
 	NotificationEvent,
-	NotificationPermissionState
+	NotificationPermissionState,
+	NotificationSound
 } from '#lib/enums/index.ts';
 import { RouterService } from '#lib/services/router.service.ts';
 import type { DatabaseConversation } from '#lib/types/database.js';
@@ -73,7 +87,11 @@ class FakeBroadcastChannel extends EventTarget {
 const focus = vi.fn();
 
 // the store reads the permission when its module loads, so each test loads it after its stubs
-async function loadStores(enabled = true, channel = NotificationChannel.SYSTEM) {
+async function loadStores(
+	enabled = true,
+	channel = NotificationChannel.SYSTEM,
+	sound = NotificationSound.CHIME
+) {
 	vi.resetModules();
 
 	const { conversationsStore } = await import('#lib/stores/conversations/index.svelte.ts');
@@ -88,6 +106,7 @@ async function loadStores(enabled = true, channel = NotificationChannel.SYSTEM) 
 	settingsStore.config = {
 		...settingsStore.config,
 		[SETTINGS_KEYS.NOTIFICATION_CHANNEL]: channel,
+		[SETTINGS_KEYS.NOTIFICATION_SOUND]: sound,
 		[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]: enabled,
 		[SETTINGS_KEYS.NOTIFY_ERROR]: false
 	};
@@ -101,8 +120,9 @@ beforeEach(() => {
 	FakeBroadcastChannel.instances = [];
 	shouldNotify.mockClear().mockReturnValue(true);
 	shouldShowInAppNotice.mockClear().mockReturnValue(true);
+	playNotificationSound.mockClear().mockResolvedValue(true);
 	goto.mockClear();
-	toastInfo.mockClear();
+	toastCustom.mockClear();
 	FakeNotification.requestPermission.mockClear();
 	focus.mockClear();
 	vi.stubGlobal('Notification', FakeNotification);
@@ -284,21 +304,26 @@ describe('notificationsStore in-app notice', () => {
 		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
 
 		expect(shouldShowInAppNotice).not.toHaveBeenCalled();
-		expect(toastInfo).not.toHaveBeenCalled();
+		expect(toastCustom).not.toHaveBeenCalled();
 	});
 
-	it('shows the conversation title with the reason, and opens the conversation from its action', async () => {
+	it('shows the custom top-right toast with the event and title, and opens the conversation on click', async () => {
 		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
 
 		notificationsStore.notify(NotificationEvent.PERMISSION_REQUEST, CONV_ID);
 
-		expect(toastInfo).toHaveBeenCalledWith(CONV_NAME, {
-			action: { label: NOTIFICATION_TEXT.OPEN, onClick: expect.any(Function) },
-			description: NOTIFICATION_TEXT.BODY[NotificationEvent.PERMISSION_REQUEST],
-			duration: NOTIFICATION_IN_APP_DURATION_MS
+		expect(toastCustom).toHaveBeenCalledWith(FakeNotificationToast, {
+			componentProps: {
+				event: NotificationEvent.PERMISSION_REQUEST,
+				onOpen: expect.any(Function),
+				title: CONV_NAME
+			},
+			duration: NOTIFICATION_IN_APP_DURATION_MS,
+			id: `${NOTIFICATION_TOAST_ID_PREFIX}${CONV_ID}`,
+			position: NOTIFICATION_TOAST_POSITION
 		});
 
-		toastInfo.mock.calls[0][1].action.onClick();
+		toastCustom.mock.calls[0][1].componentProps.onOpen();
 
 		expect(goto).toHaveBeenCalledWith(RouterService.chat(CONV_ID));
 	});
@@ -310,7 +335,7 @@ describe('notificationsStore in-app notice', () => {
 
 		expect(shouldNotify).not.toHaveBeenCalled();
 		expect(FakeNotification.instances).toEqual([]);
-		expect(toastInfo).toHaveBeenCalledOnce();
+		expect(toastCustom).toHaveBeenCalledOnce();
 	});
 
 	it('still shows the notice when the permission is refused', async () => {
@@ -321,7 +346,7 @@ describe('notificationsStore in-app notice', () => {
 		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
 
 		expect(FakeNotification.instances).toEqual([]);
-		expect(toastInfo).toHaveBeenCalledOnce();
+		expect(toastCustom).toHaveBeenCalledOnce();
 	});
 
 	it('shows nothing when the rule says no', async () => {
@@ -331,7 +356,7 @@ describe('notificationsStore in-app notice', () => {
 
 		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
 
-		expect(toastInfo).not.toHaveBeenCalled();
+		expect(toastCustom).not.toHaveBeenCalled();
 	});
 });
 
@@ -377,6 +402,7 @@ describe('notificationsStore between tabs', () => {
 	const BROADCAST = {
 		conversationId: CONV_ID,
 		event: NotificationEvent.RESPONSE_COMPLETE,
+		hasPlayedSound: false,
 		title: 'Named in the other tab'
 	};
 
@@ -389,10 +415,14 @@ describe('notificationsStore between tabs', () => {
 		const [channel] = FakeBroadcastChannel.instances;
 
 		expect(channel.name).toBe(NOTIFICATION_BROADCAST_CHANNEL);
-		expect(channel.postMessage).toHaveBeenCalledWith({ ...BROADCAST, title: CONV_NAME });
+		expect(channel.postMessage).toHaveBeenCalledWith({
+			...BROADCAST,
+			hasPlayedSound: true,
+			title: CONV_NAME
+		});
 	});
 
-	it('shows a notice for an event of another tab, under the title that tab sent', async () => {
+	it('shows a notice for an event of another tab, under the title that tab sent, and plays sound when the sender did not', async () => {
 		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
 
 		notificationsStore.listen();
@@ -403,7 +433,24 @@ describe('notificationsStore between tabs', () => {
 		);
 		expect(shouldNotify).not.toHaveBeenCalled();
 		expect(FakeNotification.instances).toEqual([]);
-		expect(toastInfo).toHaveBeenCalledWith(BROADCAST.title, expect.anything());
+		expect(toastCustom).toHaveBeenCalledWith(
+			FakeNotificationToast,
+			expect.objectContaining({
+				componentProps: expect.objectContaining({ title: BROADCAST.title }),
+				position: NOTIFICATION_TOAST_POSITION
+			})
+		);
+		expect(playNotificationSound).toHaveBeenCalledWith(NotificationSound.CHIME);
+	});
+
+	it('does not play a second sound when the sending tab already played it', async () => {
+		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
+
+		notificationsStore.listen();
+		FakeBroadcastChannel.instances[0].receive({ ...BROADCAST, hasPlayedSound: true });
+
+		expect(toastCustom).toHaveBeenCalledOnce();
+		expect(playNotificationSound).not.toHaveBeenCalled();
 	});
 
 	it('ignores a message it does not know', async () => {
@@ -437,5 +484,64 @@ describe('notificationsStore between tabs', () => {
 		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
 
 		expect(FakeNotification.instances).toHaveLength(1);
+	});
+});
+
+describe('notificationsStore sound', () => {
+	it('plays the chosen sound once when both system and in-app notices show, and silences the OS banner', async () => {
+		const { notificationsStore } = await loadStores(
+			true,
+			NotificationChannel.BOTH,
+			NotificationSound.GLASS
+		);
+
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(FakeNotification.instances[0].options?.silent).toBe(true);
+		expect(toastCustom).toHaveBeenCalledOnce();
+		expect(playNotificationSound).toHaveBeenCalledTimes(1);
+		expect(playNotificationSound).toHaveBeenCalledWith(NotificationSound.GLASS);
+	});
+
+	it('plays the sound for in-app notices only', async () => {
+		const { notificationsStore } = await loadStores(
+			true,
+			NotificationChannel.IN_APP,
+			NotificationSound.DROP
+		);
+
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(toastCustom).toHaveBeenCalledOnce();
+		expect(playNotificationSound).toHaveBeenCalledWith(NotificationSound.DROP);
+	});
+
+	it('does not play when silent is selected, and leaves OS notification silent unset', async () => {
+		const { notificationsStore } = await loadStores(
+			true,
+			NotificationChannel.SYSTEM,
+			NotificationSound.NONE
+		);
+
+		notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+		expect(FakeNotification.instances[0].options?.silent).toBeUndefined();
+		expect(playNotificationSound).not.toHaveBeenCalled();
+	});
+
+	it('tracks autoplay refusal and clears it when preview succeeds', async () => {
+		const { notificationsStore } = await loadStores(
+			true,
+			NotificationChannel.IN_APP,
+			NotificationSound.BELL
+		);
+
+		playNotificationSound.mockResolvedValueOnce(false);
+		expect(await notificationsStore.previewSound(NotificationSound.BELL)).toBe(false);
+		expect(notificationsStore.isSoundBlocked).toBe(true);
+
+		playNotificationSound.mockResolvedValueOnce(true);
+		expect(await notificationsStore.previewSound(NotificationSound.BELL)).toBe(true);
+		expect(notificationsStore.isSoundBlocked).toBe(false);
 	});
 });

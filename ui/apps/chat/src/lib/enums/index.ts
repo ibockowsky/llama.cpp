@@ -142,5 +142,7 @@ export { AddSheetPage, ModelsSheetPage, SettingsSheetPage } from './sheet.enums'
 export {
 	NotificationChannel,
 	NotificationEvent,
-	NotificationPermissionState
+	NotificationPermissionState,
+	NotificationSound,
+	NotificationToneWaveform
 } from './notification.enums';

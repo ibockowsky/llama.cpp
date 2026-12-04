@@ -1,24 +1,28 @@
 /**
- * notificationsStore - System notifications and in-app notices for conversations that need the user
+ * notificationsStore - System notifications, in-app notices and sound for conversations that need the user
  *
  * Holds the browser's permission for the page and shows a notification of the operating system
  * when a conversation ends a reply, asks for input or stops with an error, plus a notice inside
- * the app. Events are passed to the other tabs of the app too, so the tab the user looks at can
- * show the notice. Which events are shown is decided by `shouldNotify` and `shouldShowInAppNotice`;
- * this store only gathers what the rules read.
+ * the app and an optional synthesized sound. Events are passed to the other tabs of the app too,
+ * so the tab the user looks at can show the notice. Which events are shown is decided by
+ * `shouldNotify` and `shouldShowInAppNotice`; this store only gathers what the rules read.
  */
 
+import NotificationToast from '#lib/components/app/misc/NotificationToast.svelte';
 import {
 	NOTIFICATION_BROADCAST_CHANNEL,
 	NOTIFICATION_EVENT_SETTING_KEYS,
 	NOTIFICATION_IN_APP_DURATION_MS,
 	NOTIFICATION_TEXT,
+	NOTIFICATION_TOAST_ID_PREFIX,
+	NOTIFICATION_TOAST_POSITION,
 	SETTINGS_KEYS
 } from '#lib/constants/index.ts';
 import {
 	type NotificationChannel,
 	type NotificationEvent,
-	NotificationPermissionState
+	NotificationPermissionState,
+	NotificationSound
 } from '#lib/enums/index.ts';
 import { RouterService } from '#lib/services/router.service.ts';
 // direct imports between stores, not via the barrel, to avoid circular deps
@@ -36,6 +40,7 @@ import {
 	readNotificationChannel
 } from '#lib/utils/notification-channel.ts';
 import { shouldNotify, shouldShowInAppNotice } from '#lib/utils/notification-rule.ts';
+import { playNotificationSound, readNotificationSound } from '#lib/utils/notification-sound.ts';
 import { goto } from '$app/navigation';
 import { SvelteMap } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
@@ -54,6 +59,10 @@ function readPermission(): NotificationPermissionState {
 
 function readChannel(): NotificationChannel {
 	return readNotificationChannel(settingsStore.config[SETTINGS_KEYS.NOTIFICATION_CHANNEL]);
+}
+
+function readSound(): NotificationSound {
+	return readNotificationSound(settingsStore.config[SETTINGS_KEYS.NOTIFICATION_SOUND]);
 }
 
 function readContext(event: NotificationEvent, conversationId: string): NotificationContext {
@@ -81,9 +90,15 @@ function openConversation(conversationId: string): void {
 	});
 }
 
-function createNotification(title: string, body: string): Notification | undefined {
+function createNotification(
+	title: string,
+	body: string,
+	silent: boolean
+): Notification | undefined {
 	try {
-		return new Notification(title, { body });
+		const options: NotificationOptions = silent ? { body, silent: true } : { body };
+
+		return new Notification(title, options);
 	} catch (error) {
 		// some browsers only take notifications from a service worker
 		console.warn('Failed to show a notification:', error);
@@ -93,6 +108,7 @@ function createNotification(title: string, body: string): Notification | undefin
 }
 
 class NotificationsStore {
+	isSoundBlocked = $state(false);
 	permission = $state(readPermission());
 
 	private channel: BroadcastChannel | undefined;
@@ -121,19 +137,44 @@ class NotificationsStore {
 		};
 	}
 
-	/** Shows a system notification, an in-app notice or both for an event of a conversation, as the settings and the rules allow, and passes the event to the other tabs */
+	/** Shows a system notification, an in-app notice or both for an event of a conversation, plays the chosen sound once, and passes the event to the other tabs */
 	notify(event: NotificationEvent, conversationId: string): void {
 		// all tabs share the settings, so with notifications off no tab shows anything
 		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
 
 		const context = readContext(event, conversationId);
 		const title = conversationTitle(conversationId);
-		const broadcast: NotificationBroadcast = { conversationId, event, title };
+		const sound = readSound();
+		const silent = sound !== NotificationSound.NONE;
+		const didShowSystem =
+			channelShowsSystem(readChannel()) &&
+			this.notifySystem(context, title, conversationId, silent);
+		const didShowInApp = this.notifyInApp(
+			{ ...context, isFromOtherTab: false },
+			title,
+			conversationId
+		);
+		const hasPlayedSound = (didShowSystem || didShowInApp) && sound !== NotificationSound.NONE;
 
-		if (channelShowsSystem(readChannel())) this.notifySystem(context, title, conversationId);
+		if (hasPlayedSound) {
+			this.playSound(sound).catch((error: unknown) => {
+				console.warn('Failed to play a notification sound:', error);
+			});
+		}
+
+		const broadcast: NotificationBroadcast = {
+			conversationId,
+			event,
+			hasPlayedSound,
+			title
+		};
 
 		this.channel?.postMessage(broadcast);
-		this.notifyInApp({ ...context, isFromOtherTab: false }, title, conversationId);
+	}
+
+	/** Plays the given sound from a click gesture so the user can hear it and unlock audio on the page. */
+	async previewSound(sound: NotificationSound): Promise<boolean> {
+		return this.playSound(sound);
 	}
 
 	/** Asks the browser for the permission. Call it from a click: browsers ignore it otherwise. */
@@ -147,7 +188,7 @@ class NotificationsStore {
 	}
 
 	/** Shows a notification outside the rules, so the user sees whether the system lets it through. Call it from a click. */
-	async sendTest(): Promise<NotificationPermissionState> {
+	async sendTest(sound = readSound()): Promise<NotificationPermissionState> {
 		if (readPermission() === NotificationPermissionState.DEFAULT) {
 			await this.requestPermission();
 		} else {
@@ -155,37 +196,55 @@ class NotificationsStore {
 		}
 
 		if (this.permission === NotificationPermissionState.GRANTED) {
-			createNotification(NOTIFICATION_TEXT.UNTITLED, NOTIFICATION_TEXT.TEST_BODY);
+			const silent = sound !== NotificationSound.NONE;
+
+			createNotification(NOTIFICATION_TEXT.UNTITLED, NOTIFICATION_TEXT.TEST_BODY, silent);
+
+			if (silent) {
+				await this.playSound(sound);
+			}
 		}
 
 		return this.permission;
 	}
 
-	private notifyInApp(context: InAppNoticeContext, title: string, conversationId: string): void {
-		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
+	private notifyInApp(context: InAppNoticeContext, title: string, conversationId: string): boolean {
+		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return false;
 
-		if (!channelShowsInApp(readChannel())) return;
+		if (!channelShowsInApp(readChannel())) return false;
 
-		if (!shouldShowInAppNotice(context)) return;
+		if (!shouldShowInAppNotice(context)) return false;
 
-		toast.info(title, {
-			action: { label: NOTIFICATION_TEXT.OPEN, onClick: () => openConversation(conversationId) },
-			description: NOTIFICATION_TEXT.BODY[context.event],
-			duration: NOTIFICATION_IN_APP_DURATION_MS
+		toast.custom(NotificationToast, {
+			componentProps: {
+				event: context.event,
+				onOpen: () => openConversation(conversationId),
+				title
+			},
+			duration: NOTIFICATION_IN_APP_DURATION_MS,
+			id: `${NOTIFICATION_TOAST_ID_PREFIX}${conversationId}`,
+			position: NOTIFICATION_TOAST_POSITION
 		});
+
+		return true;
 	}
 
-	private notifySystem(context: NotificationContext, title: string, conversationId: string): void {
+	private notifySystem(
+		context: NotificationContext,
+		title: string,
+		conversationId: string,
+		silent: boolean
+	): boolean {
 		// the user may have changed it in the browser since the page asked
 		this.permission = readPermission();
 
-		if (this.permission !== NotificationPermissionState.GRANTED) return;
+		if (this.permission !== NotificationPermissionState.GRANTED) return false;
 
-		if (!shouldNotify(context)) return;
+		if (!shouldNotify(context)) return false;
 
-		const notification = createNotification(title, NOTIFICATION_TEXT.BODY[context.event]);
+		const notification = createNotification(title, NOTIFICATION_TEXT.BODY[context.event], silent);
 
-		if (!notification) return;
+		if (!notification) return false;
 
 		this.shown.get(conversationId)?.close();
 		this.shown.set(conversationId, notification);
@@ -198,18 +257,43 @@ class NotificationsStore {
 		notification.addEventListener('close', () => {
 			if (this.shown.get(conversationId) === notification) this.shown.delete(conversationId);
 		});
+
+		return true;
+	}
+
+	private async playSound(sound: NotificationSound): Promise<boolean> {
+		if (sound === NotificationSound.NONE) {
+			this.isSoundBlocked = false;
+
+			return true;
+		}
+
+		const played = await playNotificationSound(sound);
+
+		this.isSoundBlocked = !played;
+
+		return played;
 	}
 
 	private receive(data: unknown): void {
 		if (!isNotificationBroadcast(data)) return;
 
-		const { conversationId, event, title } = data;
-
-		this.notifyInApp(
+		const { conversationId, event, hasPlayedSound, title } = data;
+		const didShowInApp = this.notifyInApp(
 			{ ...readContext(event, conversationId), isFromOtherTab: true },
 			title,
 			conversationId
 		);
+
+		if (didShowInApp && !hasPlayedSound) {
+			const sound = readSound();
+
+			if (sound !== NotificationSound.NONE) {
+				this.playSound(sound).catch((error: unknown) => {
+					console.warn('Failed to play a notification sound:', error);
+				});
+			}
+		}
 	}
 }
 

@@ -23,8 +23,11 @@ import PencilRuler from '@lucide/svelte/icons/pencil-ruler';
 import SlidersVertical from '@lucide/svelte/icons/sliders-vertical';
 import Sun from '@lucide/svelte/icons/sun';
 import TextCursorInput from '@lucide/svelte/icons/text-cursor-input';
+import Volume2 from '@lucide/svelte/icons/volume-2';
+import VolumeX from '@lucide/svelte/icons/volume-x';
 import {
 	NotificationChannel,
+	NotificationSound,
 	SettingsPlatform,
 	SyncableParameterType,
 	VoiceInputMode
@@ -550,6 +553,22 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 					{ icon: Bell, label: 'System and in-app', value: NotificationChannel.BOTH },
 					{ icon: Monitor, label: 'System only', value: NotificationChannel.SYSTEM },
 					{ icon: AppWindow, label: 'In-app only', value: NotificationChannel.IN_APP }
+				],
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.SELECT
+			},
+			{
+				defaultValue: NotificationSound.CHIME,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'Short tone played when a notification or in-app notice appears.',
+				key: SETTINGS_KEYS.NOTIFICATION_SOUND,
+				label: 'Sound',
+				options: [
+					{ icon: Volume2, label: 'Chime', value: NotificationSound.CHIME },
+					{ icon: Volume2, label: 'Glass', value: NotificationSound.GLASS },
+					{ icon: Volume2, label: 'Drop', value: NotificationSound.DROP },
+					{ icon: Volume2, label: 'Bell', value: NotificationSound.BELL },
+					{ icon: VolumeX, label: 'Silent', value: NotificationSound.NONE }
 				],
 				platform: SettingsPlatform.DESKTOP,
 				type: SettingsFieldType.SELECT

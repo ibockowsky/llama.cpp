@@ -1,4 +1,4 @@
-import type { NotificationEvent } from '#lib/enums/index.ts';
+import type { NotificationEvent, NotificationToneWaveform } from '#lib/enums/index.ts';
 
 /** What the notification rule knows about an event when it decides whether to notify. */
 export interface NotificationContext {
@@ -25,6 +25,23 @@ export interface InAppNoticeContext extends NotificationContext {
 export interface NotificationBroadcast {
 	conversationId: string;
 	event: NotificationEvent;
+	/** The sending tab already played the notification sound for this event. */
+	hasPlayedSound: boolean;
 	/** The title of the conversation, which the other tab may not have loaded yet. */
 	title: string;
+}
+
+/** One oscillator note inside a synthesized notification sound preset. */
+export interface NotificationToneStep {
+	/** Offset from the start of the sound, in seconds. */
+	delaySeconds: number;
+	/** Length of the note from onset to fade-out, in seconds. */
+	durationSeconds: number;
+	/** Target frequency for a smooth pitch glide, in Hz, when different from `frequencyHz`. */
+	endFrequencyHz?: number;
+	/** Starting frequency of the note, in Hz. */
+	frequencyHz: number;
+	/** Peak gain of the note (0 to 1). */
+	gain: number;
+	waveform: NotificationToneWaveform;
 }

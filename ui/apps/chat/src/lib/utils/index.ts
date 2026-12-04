@@ -453,3 +453,8 @@ export {
 	readNotificationChannel
 } from './notification-channel';
 export { isNotificationBroadcast } from './notification-broadcast';
+export {
+	playNotificationSound,
+	readNotificationSound,
+	resetNotificationAudioContext
+} from './notification-sound';

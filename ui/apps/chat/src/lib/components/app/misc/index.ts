@@ -65,6 +65,9 @@ export { default as MenuIcon } from './MenuIcon.svelte';
 
 /** Section with a trigger that expands in place. */
 export { default as CollapsibleSection } from './CollapsibleSection.svelte';
+
+/** Matte floating toast shown in the top-right corner for in-app notifications. */
+export { default as NotificationToast } from './NotificationToast.svelte';
 export {
 	default as GroupedList,
 	type GroupedListGroup,

@@ -45,6 +45,7 @@ export const SETTINGS_KEYS = {
 	MIN_P: 'min_p',
 	// Notifications
 	NOTIFICATION_CHANNEL: 'notificationChannel',
+	NOTIFICATION_SOUND: 'notificationSound',
 	NOTIFICATIONS_ENABLED: 'notificationsEnabled',
 	NOTIFY_CONTINUE_REQUEST: 'notifyContinueRequest',
 	NOTIFY_ERROR: 'notifyError',

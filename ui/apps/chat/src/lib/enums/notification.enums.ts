@@ -27,3 +27,22 @@ export enum NotificationPermissionState {
 	GRANTED = 'granted',
 	UNSUPPORTED = 'unsupported'
 }
+
+/**
+ * Sound played alongside a notification, synthesized with Web Audio.
+ */
+export enum NotificationSound {
+	BELL = 'bell',
+	CHIME = 'chime',
+	DROP = 'drop',
+	GLASS = 'glass',
+	NONE = 'none'
+}
+
+/**
+ * Oscillator waveforms used by the notification sound presets. Values mirror `OscillatorType`.
+ */
+export enum NotificationToneWaveform {
+	SINE = 'sine',
+	TRIANGLE = 'triangle'
+}
