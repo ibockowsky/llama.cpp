@@ -183,13 +183,29 @@ export interface ChatStreamCallbacks {
 	onTurnComplete?: (intermediateTimings: ChatMessageTimings) => void;
 }
 
+/** Prompt and context sizes of a request the server refused as too long for the context. */
+export interface ChatErrorContextInfo {
+	n_prompt_tokens: number;
+	n_ctx: number;
+}
+
+/** Called with the error a chat request failed with. */
+export type ChatErrorHandler = (error: Error) => void;
+
+/** What a server error body says besides its message. */
+export interface ChatRequestErrorDetails {
+	contextInfo?: ChatErrorContextInfo;
+	/** The server's `error.type`, e.g. `exceed_context_size_error` */
+	serverType?: string;
+}
+
 /**
  * Error dialog state for displaying server/timeout errors
  */
 export interface ErrorDialogState {
 	type: ErrorDialogType;
 	message: string;
-	contextInfo?: { n_prompt_tokens: number; n_ctx: number };
+	contextInfo?: ChatErrorContextInfo;
 	/** The conversation the error belongs to. */
 	convId?: string;
 }

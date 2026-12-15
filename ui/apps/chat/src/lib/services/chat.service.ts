@@ -11,6 +11,7 @@ import {
 	API_CHAT,
 	API_SLOTS,
 	API_STREAM,
+	CHAT_ERROR_NAME,
 	CONTROL_ACTION,
 	HEADERS,
 	LEGACY_AGENTIC_REGEX,
@@ -39,6 +40,7 @@ import type {
 	ApiStreamSession
 } from '#lib/types/api.js';
 import type {
+	ChatErrorHandler,
 	DatabaseMessageExtraMcpPrompt,
 	DatabaseMessageExtraMcpResource
 } from '#lib/types/index.ts';
@@ -46,6 +48,7 @@ import type { OpenAIToolDefinition } from '#lib/types/mcp.js';
 import { isAbortError } from '#lib/utils/abort.ts';
 import { ApiError } from '#lib/utils/api-fetch.ts';
 import { getAuthHeaders, getJsonHeaders } from '#lib/utils/api-headers.ts';
+import { ChatRequestError } from '#lib/utils/chat-request-error.ts';
 import { formatAttachmentText } from '#lib/utils/formatters.ts';
 import {
 	audioContentPart,
@@ -1149,6 +1152,8 @@ export class ChatService {
 			xtc_probability,
 			xtc_threshold
 		} = options;
+		// a stream handler reports a failure and throws it to the catch below, which must not report it again
+		const reportError = ChatService.reportOnce(onError);
 		const normalizedMessages: ApiChatMessageData[] = await ChatService.normalizeMessagesForApi(
 			messages,
 			options.model
@@ -1327,9 +1332,7 @@ export class ChatService {
 
 				const error = await ChatService.parseErrorResponse(response);
 
-				if (onError) {
-					onError(error);
-				}
+				reportError?.(error);
 
 				throw error;
 			}
@@ -1339,7 +1342,7 @@ export class ChatService {
 					response,
 					onChunk,
 					onComplete,
-					onError,
+					reportError,
 					onReasoningChunk,
 					onToolCallChunk,
 					onModel,
@@ -1356,7 +1359,7 @@ export class ChatService {
 				return ChatService.handleNonStreamResponse(
 					response,
 					onComplete,
-					onError,
+					reportError,
 					onToolCallChunk,
 					onModel
 				);
@@ -1375,13 +1378,13 @@ export class ChatService {
 					userFriendlyError = new Error(
 						'Unable to connect to server - please check if the server is running'
 					);
-					userFriendlyError.name = 'NetworkError';
+					userFriendlyError.name = CHAT_ERROR_NAME.NETWORK;
 				} else if (error.message.includes('ECONNREFUSED')) {
 					userFriendlyError = new Error('Connection refused - server may be offline');
-					userFriendlyError.name = 'NetworkError';
+					userFriendlyError.name = CHAT_ERROR_NAME.NETWORK;
 				} else if (error.message.includes('ETIMEDOUT')) {
 					userFriendlyError = new Error('Request timed out - the server took too long to respond');
-					userFriendlyError.name = 'TimeoutError';
+					userFriendlyError.name = CHAT_ERROR_NAME.TIMEOUT;
 				} else {
 					userFriendlyError = error;
 				}
@@ -1391,9 +1394,7 @@ export class ChatService {
 
 			console.error('Error in sendMessage:', error);
 
-			if (onError) {
-				onError(userFriendlyError);
-			}
+			reportError?.(userFriendlyError);
 
 			throw userFriendlyError;
 		}
@@ -1675,38 +1676,40 @@ export class ChatService {
 	 * @param response - HTTP response object
 	 * @returns Promise<Error> - Parsed error with context info if available
 	 */
-	private static async parseErrorResponse(
-		response: Response
-	): Promise<Error & { contextInfo?: { n_prompt_tokens: number; n_ctx: number } }> {
+	private static async parseErrorResponse(response: Response): Promise<ChatRequestError> {
 		try {
 			const errorText = await response.text();
 			const errorData: ApiErrorResponse = JSON.parse(errorText);
-			const message = errorData.error?.message || 'Unknown server error';
-			const error = new Error(message) as Error & {
-				contextInfo?: { n_prompt_tokens: number; n_ctx: number };
-			};
+			const serverError = errorData.error;
+			const contextInfo =
+				serverError && 'n_prompt_tokens' in serverError && 'n_ctx' in serverError
+					? { n_ctx: serverError.n_ctx, n_prompt_tokens: serverError.n_prompt_tokens }
+					: undefined;
 
-			error.name = response.status === 400 ? 'ServerError' : 'HttpError';
-
-			if (errorData.error && 'n_prompt_tokens' in errorData.error && 'n_ctx' in errorData.error) {
-				error.contextInfo = {
-					n_ctx: errorData.error.n_ctx,
-					n_prompt_tokens: errorData.error.n_prompt_tokens
-				};
-			}
-
-			return error;
+			return new ChatRequestError(serverError?.message || 'Unknown server error', response.status, {
+				contextInfo,
+				serverType: serverError?.type
+			});
 		} catch {
-			const fallback = new Error(
-				`Server error (${response.status}): ${response.statusText}`
-			) as Error & {
-				contextInfo?: { n_prompt_tokens: number; n_ctx: number };
-			};
-
-			fallback.name = 'HttpError';
-
-			return fallback;
+			return new ChatRequestError(
+				`Server error (${response.status}): ${response.statusText}`,
+				response.status
+			);
 		}
+	}
+
+	/** Calls `onError` for the first failure of a request only. */
+	private static reportOnce(onError?: ChatErrorHandler): ChatErrorHandler | undefined {
+		if (!onError) return undefined;
+
+		let reported = false;
+
+		return (error: Error) => {
+			if (reported) return;
+
+			reported = true;
+			onError(error);
+		};
 	}
 
 	/**

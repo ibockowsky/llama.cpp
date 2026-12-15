@@ -54,6 +54,7 @@ import type {
 } from '#lib/types/index.ts';
 import {
 	canCompactMessages,
+	chatErrorDialogState,
 	compactionCut,
 	filterByLeafNodeId,
 	findMessageById,
@@ -898,20 +899,12 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 			console.error('Failed to send message:', error);
 			this.setChatLoading(currentConv.id, false);
-			const dialogType =
-				error instanceof Error && error.name === 'TimeoutError'
-					? ErrorDialogType.TIMEOUT
-					: ErrorDialogType.SERVER;
-			const contextInfo = (
-				error as Error & { contextInfo?: { n_prompt_tokens: number; n_ctx: number } }
-			).contextInfo;
-
-			this.showErrorDialog({
-				contextInfo,
-				convId: currentConv.id,
-				message: error instanceof Error ? error.message : 'Unknown error',
-				type: dialogType
-			});
+			this.showErrorDialog(
+				chatErrorDialogState(
+					error instanceof Error ? error : new Error('Unknown error'),
+					currentConv.id
+				)
+			);
 		}
 	}
 	setChatLoading(convId: string, loading: boolean): void {
@@ -1003,7 +996,17 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		const abortController = this.getOrCreateAbortController(assistantMessage.convId);
 
 		if (serverStore.isRouterMode && effectiveModel) {
-			await modelsStore.status.ensureLoaded(effectiveModel);
+			try {
+				await modelsStore.status.ensureLoaded(effectiveModel);
+			} catch (error) {
+				if (isAbortError(error) || !(error instanceof Error)) throw error;
+
+				// no request started, so no stream handler reports it
+				this.setChatLoading(assistantMessage.convId, false);
+				this.showErrorDialog(chatErrorDialogState(error, assistantMessage.convId));
+
+				return;
+			}
 
 			if (abortController.signal.aborted) return;
 
@@ -1022,6 +1025,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		let streamedReasoningContent = '';
 		let resolvedModel: string | null = null;
 		let modelPersisted = false;
+		// the service also throws the error it reported through streamCallbacks.onError
+		let reportedError: Error | undefined;
 
 		const convId = assistantMessage.convId;
 
@@ -1203,22 +1208,13 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					return;
 				}
 
+				reportedError = error;
 				console.error('Streaming error:', error);
 				// keep whatever was streamed so far, the message stays in memory and in DB
 				await this.savePartialResponseIfNeeded(convId);
 				cleanupStreamingState();
 				this.clearPendingMessage(convId);
-
-				const contextInfo = (
-					error as Error & { contextInfo?: { n_prompt_tokens: number; n_ctx: number } }
-				).contextInfo;
-
-				this.showErrorDialog({
-					contextInfo,
-					convId,
-					message: error.message,
-					type: error.name === 'TimeoutError' ? ErrorDialogType.TIMEOUT : ErrorDialogType.SERVER
-				});
+				this.showErrorDialog(chatErrorDialogState(error, convId));
 
 				if (onError) onError(error);
 			},
@@ -1415,7 +1411,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			},
 			convId,
 			abortController.signal
-		);
+		).catch((error: unknown) => {
+			if (error !== reportedError) throw error;
+		});
 	}
 
 	syncLoadingStateForChat(convId: string): void {

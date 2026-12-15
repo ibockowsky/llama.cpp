@@ -21,3 +21,10 @@ export const HTTP_CODE_TO_STRING: Record<string, string> = {
 	500: ERROR_MESSAGES.HTTP.INTERNAL_ERROR,
 	503: ERROR_MESSAGES.HTTP.TEMPORARILY_UNAVAILABLE
 };
+
+/** Names of the errors a chat request fails with; the error dialog tells a timeout apart by its name. */
+export const CHAT_ERROR_NAME = {
+	NETWORK: 'NetworkError',
+	REQUEST: 'ChatRequestError',
+	TIMEOUT: 'TimeoutError'
+} as const;
