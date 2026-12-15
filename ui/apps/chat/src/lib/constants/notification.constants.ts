@@ -158,6 +158,9 @@ export const NOTIFICATION_EVENT_LAMP_CLASS: Record<NotificationEvent, string> = 
 /** How long an in-app notice stays on screen. */
 export const NOTIFICATION_IN_APP_DURATION_MS = 8 * MS_PER_SECOND;
 
+/** An event a conversation repeats within this time is one failure or reply seen by several handlers, and notifies once. */
+export const NOTIFICATION_REPEAT_WINDOW_MS = 2 * MS_PER_SECOND;
+
 /** Prefix for in-app toast ids so a newer event for the same conversation replaces the previous one. */
 export const NOTIFICATION_TOAST_ID_PREFIX = 'notification:';
 

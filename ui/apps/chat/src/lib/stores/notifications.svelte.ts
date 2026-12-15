@@ -13,6 +13,7 @@ import {
 	NOTIFICATION_BROADCAST_CHANNEL,
 	NOTIFICATION_EVENT_SETTING_KEYS,
 	NOTIFICATION_IN_APP_DURATION_MS,
+	NOTIFICATION_REPEAT_WINDOW_MS,
 	NOTIFICATION_TEXT,
 	NOTIFICATION_TOAST_ID_PREFIX,
 	NOTIFICATION_TOAST_POSITION,
@@ -113,6 +114,9 @@ class NotificationsStore {
 
 	private channel: BroadcastChannel | undefined;
 
+	// when each conversation last notified each event: an error reaches the store from more than one handler
+	private notifiedAt = new SvelteMap<string, number>();
+
 	// the notification shown last for each conversation, closed when the next one replaces it
 	private shown = new SvelteMap<string, Notification>();
 
@@ -141,6 +145,8 @@ class NotificationsStore {
 	notify(event: NotificationEvent, conversationId: string): void {
 		// all tabs share the settings, so with notifications off no tab shows anything
 		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
+
+		if (this.isRepeat(event, conversationId)) return;
 
 		const context = readContext(event, conversationId);
 		const title = conversationTitle(conversationId);
@@ -206,6 +212,17 @@ class NotificationsStore {
 		}
 
 		return this.permission;
+	}
+
+	/** Whether the conversation notified the same event a moment ago, and marks it as notified now */
+	private isRepeat(event: NotificationEvent, conversationId: string): boolean {
+		const key = `${conversationId}:${event}`;
+		const now = Date.now();
+		const previous = this.notifiedAt.get(key);
+
+		this.notifiedAt.set(key, now);
+
+		return previous !== undefined && now - previous < NOTIFICATION_REPEAT_WINDOW_MS;
 	}
 
 	private notifyInApp(context: InAppNoticeContext, title: string, conversationId: string): boolean {

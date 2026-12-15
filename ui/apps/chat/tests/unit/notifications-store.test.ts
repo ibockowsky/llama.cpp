@@ -36,6 +36,7 @@ vi.mock('svelte-sonner', () => ({
 import {
 	NOTIFICATION_BROADCAST_CHANNEL,
 	NOTIFICATION_IN_APP_DURATION_MS,
+	NOTIFICATION_REPEAT_WINDOW_MS,
 	NOTIFICATION_TEXT,
 	NOTIFICATION_TOAST_ID_PREFIX,
 	NOTIFICATION_TOAST_POSITION,
@@ -272,6 +273,48 @@ describe('notificationsStore.notify', () => {
 		expect(first.close).toHaveBeenCalledOnce();
 		expect(second.close).not.toHaveBeenCalled();
 		expect(other.close).not.toHaveBeenCalled();
+	});
+
+	it('notifies once when several handlers report the same failure', async () => {
+		vi.useFakeTimers();
+
+		try {
+			const { notificationsStore } = await loadStores();
+			const stop = notificationsStore.listen();
+			const [channel] = FakeBroadcastChannel.instances;
+
+			notificationsStore.notify(NotificationEvent.ERROR, CONV_ID);
+			vi.advanceTimersByTime(NOTIFICATION_REPEAT_WINDOW_MS - 1);
+			notificationsStore.notify(NotificationEvent.ERROR, CONV_ID);
+
+			expect(FakeNotification.instances).toHaveLength(1);
+			expect(playNotificationSound).toHaveBeenCalledOnce();
+			expect(channel.postMessage).toHaveBeenCalledOnce();
+
+			// another event of the same conversation is no repeat
+			notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, CONV_ID);
+
+			expect(FakeNotification.instances).toHaveLength(2);
+			stop();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('notifies the same event again once the moment has passed', async () => {
+		vi.useFakeTimers();
+
+		try {
+			const { notificationsStore } = await loadStores();
+
+			notificationsStore.notify(NotificationEvent.ERROR, CONV_ID);
+			vi.advanceTimersByTime(NOTIFICATION_REPEAT_WINDOW_MS);
+			notificationsStore.notify(NotificationEvent.ERROR, CONV_ID);
+
+			expect(FakeNotification.instances).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('opens the conversation when the notification is clicked', async () => {
