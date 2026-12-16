@@ -738,7 +738,7 @@ class AgenticStore {
 					break;
 
 				case HarnessEventType.DONE:
-					onFlowComplete?.(withTotalTime(event.timings, startedAt));
+					onFlowComplete?.(withTotalTime(event.timings, startedAt), event.reason);
 
 					break;
 

@@ -6,6 +6,7 @@
 		SettingsChatFields,
 		SettingsChatImportExportTab,
 		SettingsChatMobileHeader,
+		SettingsChatNotificationsTab,
 		SettingsChatToolsTab,
 		SettingsChatVoiceTab,
 		SettingsFooter,
@@ -19,11 +20,24 @@
 		SETTINGS_SECTION_SLUGS,
 		settingsChatSections
 	} from '#lib/constants/index.ts';
+	import { NotificationChannel, NotificationPermissionState } from '#lib/enums/index.ts';
 	import { ColorMode } from '#lib/enums/ui.enums.ts';
 	import { agenticMode } from '#lib/stores/agentic-mode.svelte.ts';
-	import { deviceStore, modelsStore, serverStore, settingsStore } from '#lib/stores/index.ts';
+	import {
+		deviceStore,
+		modelsStore,
+		notificationsStore,
+		serverStore,
+		settingsStore
+	} from '#lib/stores/index.ts';
 	import type { SettingsSection, SettingsSectionTitle } from '#lib/types/index.ts';
-	import { isSettingShownOn } from '#lib/utils/index.ts';
+	import {
+		channelShowsSystem,
+		isSettingShownOn,
+		readNotificationChannel,
+		readNotificationSound,
+		settingsSectionsShownOn
+	} from '#lib/utils/index.ts';
 	import { setMode } from 'mode-watcher';
 	import { tick } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -37,7 +51,9 @@
 
 	let { initialSection, mobileHeaderClass, onClose, onSectionChange }: Props = $props();
 
-	const sections = $derived(settingsChatSections(agenticMode.enabled));
+	const sections = $derived(
+		settingsSectionsShownOn(settingsChatSections(agenticMode.enabled), deviceStore.isMobile)
+	);
 
 	let activeSlug = $derived(initialSection ?? SETTINGS_SECTION_SLUGS.GENERAL);
 
@@ -128,6 +144,41 @@
 			// leaves Models as it is, since Models is useful without it
 			if (value === true) localConfig[SETTINGS_KEYS.SHOW_MODELS_MANAGER] = true;
 		}
+
+		// the browser only asks inside the click that turns system notifications on
+		if (key === SETTINGS_KEYS.NOTIFICATIONS_ENABLED || key === SETTINGS_KEYS.NOTIFICATION_CHANNEL) {
+			askForSystemNotifications();
+		}
+
+		// preview the newly picked sound inside the click gesture, which also unlocks audio
+		if (key === SETTINGS_KEYS.NOTIFICATION_SOUND) {
+			notificationsStore.previewSound(readNotificationSound(value)).catch((error: unknown) => {
+				console.error('Failed to preview the notification sound:', error);
+			});
+		}
+	}
+
+	function askForSystemNotifications() {
+		const channel = readNotificationChannel(localConfig[SETTINGS_KEYS.NOTIFICATION_CHANNEL]);
+
+		if (!localConfig[SETTINGS_KEYS.NOTIFICATIONS_ENABLED] || !channelShowsSystem(channel)) return;
+
+		if (notificationsStore.permission === NotificationPermissionState.GRANTED) return;
+
+		// system notifications cannot be on without the permission: keep only the in-app ones
+		notificationsStore
+			.requestPermission()
+			.then((permission) => {
+				if (permission !== NotificationPermissionState.GRANTED) keepInAppNotificationsOnly();
+			})
+			.catch((error: unknown) => {
+				console.error('Failed to ask for the notification permission:', error);
+				keepInAppNotificationsOnly();
+			});
+	}
+
+	function keepInAppNotificationsOnly() {
+		localConfig[SETTINGS_KEYS.NOTIFICATION_CHANNEL] = NotificationChannel.IN_APP;
 	}
 
 	function handleReset() {
@@ -212,6 +263,12 @@
 						<SettingsChatImportExportTab />
 					{:else if currentSection.slug === SETTINGS_SECTION_SLUGS.VOICE && currentSection.fields}
 						<SettingsChatVoiceTab
+							fields={sectionFields}
+							{localConfig}
+							onConfigChange={handleConfigChange}
+						/>
+					{:else if currentSection.slug === SETTINGS_SECTION_SLUGS.NOTIFICATIONS && currentSection.fields}
+						<SettingsChatNotificationsTab
 							fields={sectionFields}
 							{localConfig}
 							onConfigChange={handleConfigChange}

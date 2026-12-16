@@ -17,6 +17,7 @@ vi.mock('#lib/utils/cap-img-size.ts', () => ({
 import {
 	BuiltInTool,
 	ContentPartType,
+	HarnessDoneReason,
 	MessageRole,
 	ToolPermissionDecision,
 	ToolSource
@@ -403,6 +404,7 @@ describe('agentic flow', () => {
 			['call_1', 'Tool execution was interrupted by a new user message.']
 		]);
 		expect(names().slice(-2)).toEqual(['onTurnComplete', 'onFlowComplete']);
+		expect(named('onFlowComplete')[0][2]).toBe(HarnessDoneReason.INTERRUPTED);
 		expect(requests).toHaveLength(1);
 		expect(agenticStore.consumePendingSteeringMessage(CONV_ID)).toMatchObject({ content: 'wait' });
 	});
@@ -420,6 +422,8 @@ describe('agentic flow', () => {
 
 		expect(result).toMatchObject({ error: { message: 'HTTP 500' }, handled: true });
 		expect(names()).toEqual(['onChunk', 'onAssistantTurnComplete', 'onFlowComplete', 'onError']);
+		// an error is no ending of its own: the flow completes without a reason
+		expect(named('onFlowComplete')[0][2]).toBeUndefined();
 		expect(named('onAssistantTurnComplete')[0].slice(1)).toEqual([
 			'par',
 			undefined,
@@ -445,6 +449,7 @@ describe('agentic flow', () => {
 		expect(await runFlow(callbacks, controller.signal)).toEqual({ handled: true });
 		expect(named('createToolResultMessage')).toEqual([]);
 		expect(names().slice(-1)).toEqual(['onFlowComplete']);
+		expect(named('onFlowComplete')[0][2]).toBe(HarnessDoneReason.ABORTED);
 		expect(requests).toHaveLength(1);
 	});
 });

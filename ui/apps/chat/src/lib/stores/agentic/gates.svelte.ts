@@ -7,8 +7,9 @@
  * resolvePermission/resolveContinue. Owned by agenticStore, no host coupling.
  */
 
-import { ToolPermissionDecision } from '#lib/enums/index.ts';
+import { NotificationEvent, ToolPermissionDecision } from '#lib/enums/index.ts';
 // direct imports between stores, not via the barrel, to avoid circular deps
+import { notificationsStore } from '#lib/stores/notifications.svelte.ts';
 import { permissionsStore } from '#lib/stores/permissions.svelte.ts';
 import { toolsStore } from '#lib/stores/tools.svelte.ts';
 import type {
@@ -107,6 +108,8 @@ export class AgenticGates {
 				return;
 			}
 
+			notificationsStore.notify(NotificationEvent.CONTINUE_REQUEST, conversationId);
+
 			this.continueResolvers.set(conversationId, (shouldContinue) => {
 				this.pendingContinueRequests.set(conversationId, false);
 				resolve(shouldContinue);
@@ -150,6 +153,8 @@ export class AgenticGates {
 
 				return;
 			}
+
+			notificationsStore.notify(NotificationEvent.PERMISSION_REQUEST, conversationId);
 
 			this.permissionResolvers.set(conversationId, (decision) => {
 				this.pendingPermissions.set(conversationId, null);

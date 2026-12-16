@@ -62,7 +62,8 @@ export {
 	setConfigValue,
 	getConfigValue,
 	configToParameterRecord,
-	isSettingShownOn
+	isSettingShownOn,
+	settingsSectionsShownOn
 } from './config-helpers';
 
 // CORS Proxy
@@ -439,3 +440,21 @@ export {
 	voiceModelRole,
 	type VoiceModeResolution
 } from './voice-mode';
+
+export {
+	notificationEventForDoneReason,
+	shouldNotify,
+	shouldShowInAppNotice
+} from './notification-rule';
+export {
+	channelShowsInApp,
+	channelShowsSystem,
+	disableSystemChannels,
+	readNotificationChannel
+} from './notification-channel';
+export { isNotificationBroadcast } from './notification-broadcast';
+export {
+	playNotificationSound,
+	readNotificationSound,
+	resetNotificationAudioContext
+} from './notification-sound';

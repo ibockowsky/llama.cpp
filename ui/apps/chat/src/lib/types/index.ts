@@ -131,6 +131,7 @@ export type {
 export type {
 	SettingsConfigValue,
 	SettingsFieldConfig,
+	SettingsFieldOption,
 	SettingsChatServiceOptions,
 	SettingsConfigType,
 	SettingsExportType,
@@ -261,3 +262,11 @@ export type { ReasoningEffortLevel } from './reasoning';
 
 // Splash
 export type { SplashDimensions } from './splash';
+
+// Notifications
+export type {
+	InAppNoticeContext,
+	NotificationBroadcast,
+	NotificationContext,
+	NotificationToneStep
+} from './notification';

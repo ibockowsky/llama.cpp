@@ -65,6 +65,16 @@ export enum HarnessEventType {
 }
 
 /**
+ * Why a harness run ended. The values mirror `DoneReason` of `@ggml-org/llama-harness`.
+ */
+export enum HarnessDoneReason {
+	ABORTED = 'aborted',
+	COMPLETE = 'complete',
+	INTERRUPTED = 'interrupted',
+	TURN_LIMIT = 'turn_limit'
+}
+
+/**
  * Events of one streamed completion. The values mirror `InferenceEvent` of `@ggml-org/llama-harness`.
  */
 export enum InferenceEventType {

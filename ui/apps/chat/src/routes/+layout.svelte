@@ -37,6 +37,7 @@
 		deviceStore,
 		mcpStore,
 		modelsStore,
+		notificationsStore,
 		serverStore,
 		settingsStore,
 		tabsStore,
@@ -220,6 +221,8 @@
 		// snapshot of every backend running stream on first load, populates the sidebar spinners
 		// so the user sees each conv that has a live inference, even ones not opened yet
 		void chatStore.syncRemoteRunningStreams();
+
+		return notificationsStore.listen();
 	});
 
 	// refresh that snapshot when the tab returns to the foreground, a stream may have advanced

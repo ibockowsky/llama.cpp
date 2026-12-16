@@ -67,6 +67,9 @@ export { settingsStore } from './settings/index.svelte';
 
 export { permissionsStore } from './permissions.svelte';
 
+// NOTIFICATIONS
+export { notificationsStore } from './notifications.svelte';
+
 // TOOLS
 export { toolsStore } from './tools.svelte';
 

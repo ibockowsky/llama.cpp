@@ -6,6 +6,7 @@
 	import * as RadioGroup from '@ggml-org/llama-ui/ui/radio-group';
 	import * as Select from '@ggml-org/llama-ui/ui/select';
 	import { Textarea } from '@ggml-org/llama-ui/ui/textarea';
+	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
 	import { FlaskConical, RotateCcw } from '@lucide/svelte';
 	import McpLogo from '#lib/components/app/mcp/McpLogo.svelte';
 	import { SettingsChatParameterSourceIndicator } from '#lib/components/app/settings/index.ts';
@@ -19,8 +20,8 @@
 	import { SettingsFieldType } from '#lib/enums/settings.enums.ts';
 	import { useSettingsFieldDefaults } from '#lib/hooks/use-settings-field-defaults.svelte.ts';
 	import { settingsStore, uiStore } from '#lib/stores/index.ts';
+	import type { SettingsFieldOption } from '#lib/types/index.ts';
 	import { normalizeFloatingPoint } from '#lib/utils/precision.ts';
-	import type { Component } from 'svelte';
 
 	interface Props {
 		fields: SettingsFieldConfig[];
@@ -34,6 +35,16 @@
 	const fieldDefaults = useSettingsFieldDefaults(() => localConfig);
 	let currentModelParams = $derived(fieldDefaults.serverDefaults);
 </script>
+
+{#snippet selectOption(option: SettingsFieldOption)}
+	<div class="flex items-center gap-2">
+		{#if option.icon}
+			{@const IconComponent = option.icon}
+			<IconComponent class={ICON_CLASS_DEFAULT} />
+		{/if}
+		{option.label}
+	</div>
+{/snippet}
 
 {#each fields as field (field.key)}
 	{#if !field.dependsOn || Boolean(localConfig[field.dependsOn])}
@@ -138,8 +149,7 @@
 				{/if}
 			{:else if field.type === SettingsFieldType.SELECT}
 				{@const selectedOption = field.options?.find(
-					(opt: { value: string; label: string; icon?: Component }) =>
-						opt.value === localConfig[field.key]
+					(opt: SettingsFieldOption) => opt.value === localConfig[field.key]
 				)}
 				{@const currentValue = localConfig[field.key]}
 				{@const isCustomRealTime = fieldDefaults.isCustom(field)}
@@ -200,15 +210,29 @@
 					<Select.Content>
 						{#if field.options}
 							{#each field.options as option (option.value)}
-								<Select.Item label={option.label} value={option.value}>
-									<div class="flex items-center gap-2">
-										{#if option.icon}
-											{@const IconComponent = option.icon}
-											<IconComponent class={ICON_CLASS_DEFAULT} />
-										{/if}
-										{option.label}
-									</div>
-								</Select.Item>
+								{#if option.disabledReason}
+									<!-- a disabled item takes no pointer events, so the tooltip hangs on a wrapper -->
+									<Tooltip.Root>
+										<Tooltip.Trigger>
+											{#snippet child({ props })}
+												<div {...props}>
+													<Select.Item disabled label={option.label} value={option.value}>
+														{@render selectOption(option)}
+													</Select.Item>
+												</div>
+											{/snippet}
+										</Tooltip.Trigger>
+
+										<!-- above the open list, beside it so it hides no option -->
+										<Tooltip.Content class="z-[calc(var(--layer-popover)+1)] max-w-xs" side="left">
+											<p class="text-pretty">{option.disabledReason}</p>
+										</Tooltip.Content>
+									</Tooltip.Root>
+								{:else}
+									<Select.Item label={option.label} value={option.value}>
+										{@render selectOption(option)}
+									</Select.Item>
+								{/if}
 							{/each}
 						{/if}
 					</Select.Content>

@@ -9,7 +9,9 @@ import { VOICE_TRANSCRIPTION_MODEL_AUTO } from './voice.constants';
 import { FILE_GLOB_SEARCH_PICKERS } from './working-directory.constants';
 import { TOOL_CALL_SHOWN_ARG_DEFAULT } from '@ggml-org/llama-harness';
 import { VOICE_MICROPHONE_AUTO } from '@ggml-org/llama-voice';
+import AppWindow from '@lucide/svelte/icons/app-window';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
+import Bell from '@lucide/svelte/icons/bell';
 import Code from '@lucide/svelte/icons/code';
 import Database from '@lucide/svelte/icons/database';
 import Funnel from '@lucide/svelte/icons/funnel';
@@ -21,7 +23,15 @@ import PencilRuler from '@lucide/svelte/icons/pencil-ruler';
 import SlidersVertical from '@lucide/svelte/icons/sliders-vertical';
 import Sun from '@lucide/svelte/icons/sun';
 import TextCursorInput from '@lucide/svelte/icons/text-cursor-input';
-import { SettingsPlatform, SyncableParameterType, VoiceInputMode } from '#lib/enums/index.ts';
+import Volume2 from '@lucide/svelte/icons/volume-2';
+import VolumeX from '@lucide/svelte/icons/volume-x';
+import {
+	NotificationChannel,
+	NotificationSound,
+	SettingsPlatform,
+	SyncableParameterType,
+	VoiceInputMode
+} from '#lib/enums/index.ts';
 import { SettingsFieldType } from '#lib/enums/settings.enums.ts';
 import { ColorMode } from '#lib/enums/ui.enums.ts';
 import type {
@@ -39,6 +49,7 @@ export const SETTINGS_SECTIONS = {
 	DISPLAY: { slug: 'display', title: 'Display' },
 	GENERAL: { slug: 'general', title: 'General' },
 	IMPORT_EXPORT: { slug: 'import-export', title: 'Import/Export' },
+	NOTIFICATIONS: { slug: 'notifications', title: 'Notifications' },
 	SAMPLING_PENALTIES: { slug: 'sampling-penalties', title: 'Sampling & Penalties' },
 	TOOLS: { slug: 'tools', title: 'Tools' },
 	VOICE: { slug: 'voice', title: 'Voice' }
@@ -50,6 +61,7 @@ export const SETTINGS_SECTION_SLUGS = {
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.slug,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.slug,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.slug,
+	NOTIFICATIONS: SETTINGS_SECTIONS.NOTIFICATIONS.slug,
 	SAMPLING_PENALTIES: SETTINGS_SECTIONS.SAMPLING_PENALTIES.slug,
 	TOOLS: SETTINGS_SECTIONS.TOOLS.slug,
 	VOICE: SETTINGS_SECTIONS.VOICE.slug
@@ -61,6 +73,7 @@ export const SETTINGS_SECTION_TITLES = {
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.title,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.title,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.title,
+	NOTIFICATIONS: SETTINGS_SECTIONS.NOTIFICATIONS.title,
 	SAMPLING_PENALTIES: SETTINGS_SECTIONS.SAMPLING_PENALTIES.title,
 	TOOLS: SETTINGS_SECTIONS.TOOLS.title,
 	VOICE: SETTINGS_SECTIONS.VOICE.title
@@ -517,6 +530,93 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 		],
 		slug: SETTINGS_SECTION_SLUGS.VOICE,
 		title: SETTINGS_SECTION_TITLES.VOICE
+	},
+	// Notifications
+	{
+		icon: Bell,
+		settings: [
+			{
+				defaultValue: false,
+				help: 'Tell you when a conversation needs you.',
+				key: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				label: 'Notifications',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: NotificationChannel.BOTH,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'System notifications show outside the browser and need its permission. In-app notices show in the tab or installed app you are looking at.',
+				key: SETTINGS_KEYS.NOTIFICATION_CHANNEL,
+				label: 'Show as',
+				options: [
+					{ icon: Bell, label: 'System and in-app', value: NotificationChannel.BOTH },
+					{ icon: Monitor, label: 'System only', value: NotificationChannel.SYSTEM },
+					{ icon: AppWindow, label: 'In-app only', value: NotificationChannel.IN_APP }
+				],
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.SELECT
+			},
+			{
+				defaultValue: NotificationSound.CHIME,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'Short tone played when a notification or in-app notice appears.',
+				key: SETTINGS_KEYS.NOTIFICATION_SOUND,
+				label: 'Sound',
+				options: [
+					{ icon: Volume2, label: 'Chime', value: NotificationSound.CHIME },
+					{ icon: Volume2, label: 'Glass', value: NotificationSound.GLASS },
+					{ icon: Volume2, label: 'Drop', value: NotificationSound.DROP },
+					{ icon: Volume2, label: 'Bell', value: NotificationSound.BELL },
+					{ icon: VolumeX, label: 'Silent', value: NotificationSound.NONE }
+				],
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.SELECT
+			},
+			{
+				defaultValue: false,
+				dependsOn: SETTINGS_KEYS.NOTIFICATIONS_ENABLED,
+				help: 'Notify also about the conversation you are looking at.',
+				key: SETTINGS_KEYS.NOTIFY_WHEN_ON_SCREEN,
+				label: 'Conversation on screen',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				help: 'The model or the agent finished and waits for your next message.',
+				key: SETTINGS_KEYS.NOTIFY_RESPONSE_COMPLETE,
+				label: 'Reply finished',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				help: 'The agent wants to run a tool and waits for you to allow it.',
+				key: SETTINGS_KEYS.NOTIFY_PERMISSION_REQUEST,
+				label: 'Tool permission request',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				help: 'The agent reached its turn limit and waits for you to let it go on.',
+				key: SETTINGS_KEYS.NOTIFY_CONTINUE_REQUEST,
+				label: 'Turn limit reached',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			},
+			{
+				defaultValue: true,
+				help: 'A reply stopped with an error.',
+				key: SETTINGS_KEYS.NOTIFY_ERROR,
+				label: 'Error',
+				platform: SettingsPlatform.DESKTOP,
+				type: SettingsFieldType.CHECKBOX
+			}
+		],
+		slug: SETTINGS_SECTION_SLUGS.NOTIFICATIONS,
+		title: SETTINGS_SECTION_TITLES.NOTIFICATIONS
 	},
 	// MCP Servers (non-UI config object)
 	{

@@ -1,5 +1,6 @@
 import type { ApiChatCompletionToolCall } from './api';
 import type { DatabaseMessage, DatabaseMessageExtra } from './database';
+import type { DoneReason } from '@ggml-org/llama-harness';
 import type {
 	AttachmentAction,
 	AttachmentItemEnabledWhen,
@@ -177,7 +178,7 @@ export interface ChatStreamCallbacks {
 		extras?: DatabaseMessageExtra[]
 	) => Promise<void>;
 	createAssistantMessage?: () => Promise<DatabaseMessage>;
-	onFlowComplete?: (timings?: ChatMessageTimings) => void;
+	onFlowComplete?: (timings?: ChatMessageTimings, reason?: DoneReason) => void;
 	onError?: (error: Error) => void;
 	onTurnComplete?: (intermediateTimings: ChatMessageTimings) => void;
 }
@@ -189,6 +190,8 @@ export interface ErrorDialogState {
 	type: ErrorDialogType;
 	message: string;
 	contextInfo?: { n_prompt_tokens: number; n_ctx: number };
+	/** The conversation the error belongs to. */
+	convId?: string;
 }
 
 /**

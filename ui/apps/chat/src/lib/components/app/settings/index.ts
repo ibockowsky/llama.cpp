@@ -68,6 +68,15 @@ export { default as SettingsChatImportExportTab } from './SettingsChat/SettingsC
 export { default as SettingsChatVoiceTab } from './SettingsChat/SettingsChatVoiceTab.svelte';
 
 /**
+ * **SettingsChatNotificationsTab** - Notifications section of the settings
+ *
+ * Whether and where the app notifies, the system notification fields with a test
+ * button (disabled with the reason when the browser cannot show notifications for
+ * this page), and the event fields.
+ */
+export { default as SettingsChatNotificationsTab } from './SettingsChat/SettingsChatNotificationsTab.svelte';
+
+/**
  * Section wrapper for import/export sections. Displays a title, description,
  * icon button, and optional summary of recent actions.
  */
