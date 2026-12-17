@@ -14,6 +14,7 @@ import {
 	COMPACTION,
 	CWD_CLEARED_TEXT,
 	REASONING_EFFORT_TOKENS,
+	REPLY_FAILURE_TEXT,
 	SYSTEM_MESSAGE_PLACEHOLDER,
 	TITLE_GENERATION
 } from '#lib/constants/index.ts';
@@ -23,6 +24,7 @@ import {
 	MessageType,
 	NotificationEvent,
 	ReasoningEffort,
+	ReplyFailureKind,
 	StreamConnectionState
 } from '#lib/enums/index.ts';
 import { ChatService } from '#lib/services/chat.service.ts';
@@ -62,6 +64,7 @@ import {
 	generateConversationTitle,
 	getConversationModel,
 	isAbortError,
+	isEmptyReply,
 	normalizeModelName,
 	notificationEventForDoneReason,
 	sliceAtLastCompaction
@@ -942,7 +945,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	showErrorDialog(state: ErrorDialogState | null): void {
 		this.errorDialogState = state;
 
-		if (state?.convId) notificationsStore.notify(NotificationEvent.ERROR, state.convId);
+		if (!state?.convId) return;
+
+		const body = state.failure ? REPLY_FAILURE_TEXT.NOTICE[state.failure] : undefined;
+
+		notificationsStore.notify(NotificationEvent.ERROR, state.convId, body);
 	}
 
 	async stopGeneration(): Promise<void> {
@@ -1003,7 +1010,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 				// no request started, so no stream handler reports it
 				this.setChatLoading(assistantMessage.convId, false);
-				this.showErrorDialog(chatErrorDialogState(error, assistantMessage.convId));
+				this.showErrorDialog(
+					chatErrorDialogState(error, assistantMessage.convId, ReplyFailureKind.MODEL_LOAD)
+				);
 
 				return;
 			}
@@ -1393,6 +1402,14 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 					if (pending) {
 						await this.sendQueuedMessage(convId, pending);
+					} else if (isEmptyReply(content, toolCalls)) {
+						this.showErrorDialog(
+							chatErrorDialogState(
+								new Error(REPLY_FAILURE_TEXT.EMPTY_REPLY_MESSAGE),
+								convId,
+								ReplyFailureKind.EMPTY_REPLY
+							)
+						);
 					} else {
 						notificationsStore.notify(NotificationEvent.RESPONSE_COMPLETE, convId);
 					}

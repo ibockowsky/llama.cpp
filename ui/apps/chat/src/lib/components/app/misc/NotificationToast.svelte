@@ -9,16 +9,16 @@
 	import type { NotificationEvent } from '#lib/enums/index.ts';
 
 	interface Props {
+		body: string;
 		closeToast?: () => void;
 		event: NotificationEvent;
 		onOpen: () => void;
 		title: string;
 	}
 
-	let { closeToast, event, onOpen, title }: Props = $props();
+	let { body, closeToast, event, onOpen, title }: Props = $props();
 
 	let lampClass = $derived(NOTIFICATION_EVENT_LAMP_CLASS[event]);
-	let body = $derived(NOTIFICATION_TEXT.BODY[event]);
 
 	function handleOpen() {
 		closeToast?.();

@@ -173,6 +173,19 @@ describe('notificationsStore permission', () => {
 });
 
 describe('notificationsStore.notify', () => {
+	it('shows the body it is given, such as how a reply failed, everywhere it notifies', async () => {
+		const { notificationsStore } = await loadStores(true, NotificationChannel.BOTH);
+		const body = 'The model did not load.';
+
+		notificationsStore.listen();
+		notificationsStore.notify(NotificationEvent.ERROR, CONV_ID, body);
+
+		expect(FakeNotification.instances[0].options?.body).toBe(body);
+		expect(FakeBroadcastChannel.instances[0].postMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ body })
+		);
+	});
+
 	it('shows the conversation title with the reason, and hands the rule what it reads', async () => {
 		const { notificationsStore } = await loadStores();
 
@@ -357,6 +370,7 @@ describe('notificationsStore in-app notice', () => {
 
 		expect(toastCustom).toHaveBeenCalledWith(FakeNotificationToast, {
 			componentProps: {
+				body: NOTIFICATION_TEXT.BODY[NotificationEvent.PERMISSION_REQUEST],
 				event: NotificationEvent.PERMISSION_REQUEST,
 				onOpen: expect.any(Function),
 				title: CONV_NAME
@@ -443,6 +457,7 @@ describe('notificationsStore.sendTest', () => {
 
 describe('notificationsStore between tabs', () => {
 	const BROADCAST = {
+		body: NOTIFICATION_TEXT.BODY[NotificationEvent.RESPONSE_COMPLETE],
 		conversationId: CONV_ID,
 		event: NotificationEvent.RESPONSE_COMPLETE,
 		hasPlayedSound: false,

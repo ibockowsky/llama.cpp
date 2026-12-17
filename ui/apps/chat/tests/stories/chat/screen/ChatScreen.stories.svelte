@@ -8,6 +8,8 @@
 	} from './chat-screen.fixtures';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import ChatScreen from '#lib/components/app/chat/ChatScreen/ChatScreen.svelte';
+	import { REPLY_FAILURE_TEXT } from '#lib/constants/index.ts';
+	import { ReplyFailureKind } from '#lib/enums/index.ts';
 	import { chatStore, conversationsStore, serverStore } from '#lib/stores/index.ts';
 	import { expect, waitFor, within } from 'storybook/test';
 
@@ -209,7 +211,9 @@
 		const page = within(document.body);
 
 		await expect(await page.findByRole('alertdialog', {}, { timeout: 4000 })).toBeInTheDocument();
-		await expect(page.getByText('Server Error')).toBeInTheDocument();
+		await expect(
+			page.getByText(REPLY_FAILURE_TEXT.TITLE[ReplyFailureKind.SERVER_ERROR])
+		).toBeInTheDocument();
 		await expect(
 			page.getByText('the request exceeds the available context size', { exact: false })
 		).toBeInTheDocument();

@@ -1,10 +1,8 @@
 import { CHAT_ERROR_NAME, CHAT_HTTP_STATUS, ERROR_MESSAGES } from '#lib/constants/index.ts';
-import { ErrorDialogType } from '#lib/enums/index.ts';
 import type {
 	ApiServerError,
 	ChatErrorContextInfo,
-	ChatRequestErrorDetails,
-	ErrorDialogState
+	ChatRequestErrorDetails
 } from '#lib/types/index.ts';
 
 /** A chat completion request the server answered with an error status. */
@@ -43,14 +41,4 @@ export function chatRequestErrorFromServer(
 			serverType: serverError?.type
 		}
 	);
-}
-
-/** The error dialog for a failed chat request of a conversation. */
-export function chatErrorDialogState(error: Error, convId?: string): ErrorDialogState {
-	return {
-		contextInfo: error instanceof ChatRequestError ? error.contextInfo : undefined,
-		convId,
-		message: error.message,
-		type: error.name === CHAT_ERROR_NAME.TIMEOUT ? ErrorDialogType.TIMEOUT : ErrorDialogType.SERVER
-	};
 }

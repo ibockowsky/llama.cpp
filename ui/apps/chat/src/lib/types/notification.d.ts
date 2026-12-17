@@ -23,6 +23,8 @@ export interface InAppNoticeContext extends NotificationContext {
 
 /** An event one tab passes to the other tabs of the app, so the one the user looks at can show a notice. */
 export interface NotificationBroadcast {
+	/** The text of the notice, which may say more than the event, such as how a reply failed. */
+	body: string;
 	conversationId: string;
 	event: NotificationEvent;
 	/** The sending tab already played the notification sound for this event. */

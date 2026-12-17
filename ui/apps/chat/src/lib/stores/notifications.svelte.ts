@@ -141,8 +141,15 @@ class NotificationsStore {
 		};
 	}
 
-	/** Shows a system notification, an in-app notice or both for an event of a conversation, plays the chosen sound once, and passes the event to the other tabs */
-	notify(event: NotificationEvent, conversationId: string): void {
+	/**
+	 * Shows a system notification, an in-app notice or both for an event of a conversation, plays the chosen sound once, and passes the event to the other tabs.
+	 * The body says why the conversation asks for attention; a failed reply passes how it failed.
+	 */
+	notify(
+		event: NotificationEvent,
+		conversationId: string,
+		body: string = NOTIFICATION_TEXT.BODY[event]
+	): void {
 		// all tabs share the settings, so with notifications off no tab shows anything
 		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return;
 
@@ -154,10 +161,11 @@ class NotificationsStore {
 		const silent = sound !== NotificationSound.NONE;
 		const didShowSystem =
 			channelShowsSystem(readChannel()) &&
-			this.notifySystem(context, title, conversationId, silent);
+			this.notifySystem(context, title, body, conversationId, silent);
 		const didShowInApp = this.notifyInApp(
 			{ ...context, isFromOtherTab: false },
 			title,
+			body,
 			conversationId
 		);
 		const hasPlayedSound = (didShowSystem || didShowInApp) && sound !== NotificationSound.NONE;
@@ -169,6 +177,7 @@ class NotificationsStore {
 		}
 
 		const broadcast: NotificationBroadcast = {
+			body,
 			conversationId,
 			event,
 			hasPlayedSound,
@@ -225,7 +234,12 @@ class NotificationsStore {
 		return previous !== undefined && now - previous < NOTIFICATION_REPEAT_WINDOW_MS;
 	}
 
-	private notifyInApp(context: InAppNoticeContext, title: string, conversationId: string): boolean {
+	private notifyInApp(
+		context: InAppNoticeContext,
+		title: string,
+		body: string,
+		conversationId: string
+	): boolean {
 		if (!settingsStore.config[SETTINGS_KEYS.NOTIFICATIONS_ENABLED]) return false;
 
 		if (!channelShowsInApp(readChannel())) return false;
@@ -234,6 +248,7 @@ class NotificationsStore {
 
 		toast.custom(NotificationToast, {
 			componentProps: {
+				body,
 				event: context.event,
 				onOpen: () => openConversation(conversationId),
 				title
@@ -249,6 +264,7 @@ class NotificationsStore {
 	private notifySystem(
 		context: NotificationContext,
 		title: string,
+		body: string,
 		conversationId: string,
 		silent: boolean
 	): boolean {
@@ -259,7 +275,7 @@ class NotificationsStore {
 
 		if (!shouldNotify(context)) return false;
 
-		const notification = createNotification(title, NOTIFICATION_TEXT.BODY[context.event], silent);
+		const notification = createNotification(title, body, silent);
 
 		if (!notification) return false;
 
@@ -295,10 +311,11 @@ class NotificationsStore {
 	private receive(data: unknown): void {
 		if (!isNotificationBroadcast(data)) return;
 
-		const { conversationId, event, hasPlayedSound, title } = data;
+		const { body, conversationId, event, hasPlayedSound, title } = data;
 		const didShowInApp = this.notifyInApp(
 			{ ...readContext(event, conversationId), isFromOtherTab: true },
 			title,
+			body,
 			conversationId
 		);
 

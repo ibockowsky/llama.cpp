@@ -43,6 +43,7 @@
 
 <DialogChatError
 	contextInfo={activeErrorDialog?.contextInfo}
+	failure={activeErrorDialog?.failure}
 	message={activeErrorDialog?.message ?? ''}
 	onOpenChange={handleErrorDialogOpenChange}
 	open={Boolean(activeErrorDialog)}
