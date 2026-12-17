@@ -48,7 +48,7 @@ import type { OpenAIToolDefinition } from '#lib/types/mcp.js';
 import { isAbortError } from '#lib/utils/abort.ts';
 import { ApiError } from '#lib/utils/api-fetch.ts';
 import { getAuthHeaders, getJsonHeaders } from '#lib/utils/api-headers.ts';
-import { ChatRequestError } from '#lib/utils/chat-request-error.ts';
+import { ChatRequestError, chatRequestErrorFromServer } from '#lib/utils/chat-request-error.ts';
 import { formatAttachmentText } from '#lib/utils/formatters.ts';
 import {
 	audioContentPart,
@@ -596,6 +596,8 @@ export class ChatService {
 			window.addEventListener('pagehide', onPageHide);
 		}
 
+		let streamError: ChatRequestError | undefined;
+
 		try {
 			let chunk = '';
 
@@ -667,6 +669,13 @@ export class ChatService {
 
 							try {
 								const parsed: ApiChatCompletionStreamChunk = JSON.parse(data);
+
+								if (parsed.error) {
+									streamError = chatRequestErrorFromServer(parsed.error);
+
+									break;
+								}
+
 								const choice = parsed.choices?.[0];
 
 								if (choice?.finish_reason) finishReason = choice.finish_reason;
@@ -724,8 +733,11 @@ export class ChatService {
 
 					if (abortSignal?.aborted) break;
 
-					if (streamFinished) break;
+					if (streamFinished || streamError) break;
 				}
+
+				// the server ended the reply with an error, a resume would replay the same error
+				if (streamError) throw streamError;
 
 				// inner reader done, decide whether to try a resume
 				if (abortSignal?.aborted) break;
@@ -1680,16 +1692,8 @@ export class ChatService {
 		try {
 			const errorText = await response.text();
 			const errorData: ApiErrorResponse = JSON.parse(errorText);
-			const serverError = errorData.error;
-			const contextInfo =
-				serverError && 'n_prompt_tokens' in serverError && 'n_ctx' in serverError
-					? { n_ctx: serverError.n_ctx, n_prompt_tokens: serverError.n_prompt_tokens }
-					: undefined;
 
-			return new ChatRequestError(serverError?.message || 'Unknown server error', response.status, {
-				contextInfo,
-				serverType: serverError?.type
-			});
+			return chatRequestErrorFromServer(errorData.error, response.status);
 		} catch {
 			return new ChatRequestError(
 				`Server error (${response.status}): ${response.statusText}`,

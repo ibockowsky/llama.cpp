@@ -1,6 +1,7 @@
-import { CHAT_ERROR_NAME } from '#lib/constants/index.ts';
+import { CHAT_ERROR_NAME, CHAT_HTTP_STATUS, ERROR_MESSAGES } from '#lib/constants/index.ts';
 import { ErrorDialogType } from '#lib/enums/index.ts';
 import type {
+	ApiServerError,
 	ChatErrorContextInfo,
 	ChatRequestErrorDetails,
 	ErrorDialogState
@@ -19,6 +20,29 @@ export class ChatRequestError extends Error {
 		this.contextInfo = details.contextInfo;
 		this.serverType = details.serverType;
 	}
+}
+
+/**
+ * The error of a server `error` object, from a response body or a stream event.
+ * A stream event carries no HTTP status of its own, so its `code` is used.
+ */
+export function chatRequestErrorFromServer(
+	serverError: ApiServerError | undefined,
+	status: number = serverError?.code ?? CHAT_HTTP_STATUS.SERVER_ERROR_MIN
+): ChatRequestError {
+	const contextInfo =
+		serverError && 'n_prompt_tokens' in serverError
+			? { n_ctx: serverError.n_ctx, n_prompt_tokens: serverError.n_prompt_tokens }
+			: undefined;
+
+	return new ChatRequestError(
+		serverError?.message || ERROR_MESSAGES.HTTP.UNKNOWN_SERVER_ERROR,
+		status,
+		{
+			contextInfo,
+			serverType: serverError?.type
+		}
+	);
 }
 
 /** The error dialog for a failed chat request of a conversation. */

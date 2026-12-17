@@ -8,6 +8,8 @@ export type {
 	ApiChatMessageContentPart,
 	ApiContextSizeError,
 	ApiErrorResponse,
+	ApiGenericError,
+	ApiServerError,
 	ApiChatMessageData,
 	ApiModelStatus,
 	ApiModelDataEntry,

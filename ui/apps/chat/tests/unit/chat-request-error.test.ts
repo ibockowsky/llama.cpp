@@ -42,6 +42,24 @@ afterEach(() => {
 });
 
 describe('ChatService.sendMessage failure', () => {
+	it('ends the reply with the error the server sent inside the stream', async () => {
+		const delta = { choices: [{ delta: { content: 'part' } }] };
+		const failure = { error: { code: 500, message: 'decode failed', type: 'server_error' } };
+		const { onError, result } = await send(
+			new Response(`data: ${JSON.stringify(delta)}\n\ndata: ${JSON.stringify(failure)}\n\n`, {
+				headers: { 'content-type': 'text/event-stream' }
+			})
+		);
+
+		await expect(result).rejects.toBeInstanceOf(ChatRequestError);
+		expect(onError).toHaveBeenCalledOnce();
+		expect(onError.mock.calls[0][0]).toMatchObject({
+			message: 'decode failed',
+			serverType: 'server_error',
+			status: 500
+		});
+	});
+
 	it('reports an error status once, with the status and the server error type', async () => {
 		const { onError, result } = await send(
 			errorResponse(500, { code: 500, message: 'model crashed', type: 'server_error' })
