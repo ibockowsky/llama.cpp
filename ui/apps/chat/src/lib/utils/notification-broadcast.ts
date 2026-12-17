@@ -9,11 +9,12 @@ export function isNotificationBroadcast(value: unknown): value is NotificationBr
 
 	if (!('event' in value) || !('conversationId' in value)) return false;
 
-	if (!('hasPlayedSound' in value) || !('title' in value)) return false;
+	if (!('hasPlayedSound' in value) || !('title' in value) || !('body' in value)) return false;
 
-	const { conversationId, event, hasPlayedSound, title } = value;
+	const { body, conversationId, event, hasPlayedSound, title } = value;
 
 	return (
+		typeof body === 'string' &&
 		Object.values(NotificationEvent).some((known) => known === event) &&
 		typeof conversationId === 'string' &&
 		typeof hasPlayedSound === 'boolean' &&

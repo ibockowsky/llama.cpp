@@ -1,7 +1,8 @@
 <script lang="ts">
 	import * as AlertDialog from '@ggml-org/llama-ui/ui/alert-dialog';
 	import { AlertTriangle, TimerOff } from '@lucide/svelte';
-	import { ErrorDialogType } from '#lib/enums/index.ts';
+	import { ERROR_DIALOG_TEXT, REPLY_FAILURE_TEXT } from '#lib/constants/index.ts';
+	import { ErrorDialogType, type ReplyFailureKind } from '#lib/enums/index.ts';
 	import type { ChatErrorContextInfo } from '#lib/types/index.ts';
 
 	interface Props {
@@ -9,18 +10,23 @@
 		type: ErrorDialogType;
 		message: string;
 		contextInfo?: ChatErrorContextInfo;
+		failure?: ReplyFailureKind;
 		onOpenChange?: (open: boolean) => void;
 	}
 
-	let { contextInfo, message, onOpenChange, open = $bindable(), type }: Props = $props();
+	let { contextInfo, failure, message, onOpenChange, open = $bindable(), type }: Props = $props();
 
 	const isTimeout = $derived(type === ErrorDialogType.TIMEOUT);
-	const title = $derived(isTimeout ? 'TCP Timeout' : 'Server Error');
-	const description = $derived(
-		isTimeout
-			? 'The request did not receive a response from the server before timing out.'
-			: 'The server responded with an error message. Review the details below.'
-	);
+	const title = $derived.by(() => {
+		if (isTimeout) return ERROR_DIALOG_TEXT.TIMEOUT_TITLE;
+
+		return failure ? REPLY_FAILURE_TEXT.TITLE[failure] : ERROR_DIALOG_TEXT.SERVER_TITLE;
+	});
+	const description = $derived.by(() => {
+		if (isTimeout) return ERROR_DIALOG_TEXT.TIMEOUT_DESCRIPTION;
+
+		return failure ? REPLY_FAILURE_TEXT.DESCRIPTION[failure] : ERROR_DIALOG_TEXT.SERVER_DESCRIPTION;
+	});
 	const iconClass = $derived(isTimeout ? 'text-destructive' : 'text-amber-500');
 	const badgeClass = $derived(
 		isTimeout
@@ -58,14 +64,14 @@
 			{#if contextInfo}
 				<div class="mt-2 space-y-1 text-caption opacity-80">
 					<p>
-						<span class="font-medium">Prompt tokens:</span>
+						<span class="font-medium">{ERROR_DIALOG_TEXT.PROMPT_TOKENS}</span>
 
 						{contextInfo.n_prompt_tokens.toLocaleString()}
 					</p>
 
 					{#if contextInfo.n_ctx}
 						<p>
-							<span class="font-medium">Context size:</span>
+							<span class="font-medium">{ERROR_DIALOG_TEXT.CONTEXT_SIZE}</span>
 
 							{contextInfo.n_ctx.toLocaleString()}
 						</p>
@@ -75,7 +81,9 @@
 		</div>
 
 		<AlertDialog.Footer>
-			<AlertDialog.Action onclick={() => handleOpenChange(false)}>Close</AlertDialog.Action>
+			<AlertDialog.Action onclick={() => handleOpenChange(false)}
+				>{ERROR_DIALOG_TEXT.CLOSE}</AlertDialog.Action
+			>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

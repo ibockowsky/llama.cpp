@@ -8,7 +8,8 @@ import type {
 	ChatFormCommandAction,
 	ErrorDialogType,
 	FileMentionEntryType,
-	MessageRole
+	MessageRole,
+	ReplyFailureKind
 } from '#lib/enums/index.ts';
 import type { Component } from 'svelte';
 
@@ -208,6 +209,8 @@ export interface ErrorDialogState {
 	contextInfo?: ChatErrorContextInfo;
 	/** The conversation the error belongs to. */
 	convId?: string;
+	/** How the reply failed; not set for an error outside a reply, such as a failed compaction. */
+	failure?: ReplyFailureKind;
 }
 
 /**

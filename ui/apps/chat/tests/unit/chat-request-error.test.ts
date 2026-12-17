@@ -2,7 +2,7 @@
 // type and the context sizes of a prompt too long for the context.
 
 import { CHAT_ERROR_NAME } from '#lib/constants/index.ts';
-import { ErrorDialogType, MessageRole } from '#lib/enums/index.ts';
+import { ErrorDialogType, MessageRole, ReplyFailureKind } from '#lib/enums/index.ts';
 import { ChatService } from '#lib/services/chat.service.ts';
 import { chatErrorDialogState, ChatRequestError } from '#lib/utils/index.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -92,6 +92,7 @@ describe('ChatService.sendMessage failure', () => {
 		expect(chatErrorDialogState(onError.mock.calls[0][0], 'conv-1')).toEqual({
 			contextInfo: { n_ctx: 4096, n_prompt_tokens: 5000 },
 			convId: 'conv-1',
+			failure: ReplyFailureKind.CONTEXT_EXCEEDED,
 			message: 'too long',
 			type: ErrorDialogType.SERVER
 		});

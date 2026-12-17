@@ -6,6 +6,7 @@ import { isNotificationBroadcast } from '#lib/utils/index.ts';
 import { describe, expect, it } from 'vitest';
 
 const BROADCAST: NotificationBroadcast = {
+	body: 'The reply is ready.',
 	conversationId: 'conv-1',
 	event: NotificationEvent.RESPONSE_COMPLETE,
 	hasPlayedSound: false,
@@ -23,7 +24,8 @@ describe('isNotificationBroadcast', () => {
 		['an unknown event', { ...BROADCAST, event: 'model_loaded' }],
 		['a conversation id that is not a string', { ...BROADCAST, conversationId: 1 }],
 		['a non-boolean sound flag', { ...BROADCAST, hasPlayedSound: 'yes' }],
-		['a missing title', { ...BROADCAST, title: undefined }]
+		['a missing title', { ...BROADCAST, title: undefined }],
+		['a missing body', { ...BROADCAST, body: undefined }]
 	])('rejects %s', (_, value) => {
 		expect(isNotificationBroadcast(value)).toBe(false);
 	});
