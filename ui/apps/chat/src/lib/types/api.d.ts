@@ -1,5 +1,5 @@
 import type { ChatMessagePromptProgress, ChatRole } from './chat';
-import type { ModelSidecar } from '#lib/constants/index.ts';
+import type { ModelSidecar, SERVER_ERROR_TYPE } from '#lib/constants/index.ts';
 import type {
 	ContentPartType,
 	FileTypeAudio,
@@ -41,19 +41,22 @@ export interface ApiChatMessageContentPart {
 export interface ApiContextSizeError {
 	code: number;
 	message: string;
-	type: 'exceed_context_size_error';
+	type: (typeof SERVER_ERROR_TYPE)['EXCEED_CONTEXT_SIZE'];
 	n_prompt_tokens: number;
 	n_ctx: number;
 }
 
+export interface ApiGenericError {
+	code: number;
+	message: string;
+	type?: string;
+}
+
+/** The `error` object of a server error, in a response body or in a stream event. */
+export type ApiServerError = ApiContextSizeError | ApiGenericError;
+
 export interface ApiErrorResponse {
-	error:
-		| ApiContextSizeError
-		| {
-				code: number;
-				message: string;
-				type?: string;
-		  };
+	error: ApiServerError;
 }
 
 export interface ApiChatMessageData {
@@ -374,6 +377,8 @@ export interface ApiChatCompletionToolCall extends ApiChatCompletionToolCallDelt
 }
 
 export interface ApiChatCompletionStreamChunk {
+	/** Set instead of `choices` when the server fails after the stream started. */
+	error?: ApiServerError;
 	id?: string;
 	object?: string;
 	model?: string;

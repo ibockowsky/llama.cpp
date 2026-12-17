@@ -2,12 +2,13 @@
 	import * as AlertDialog from '@ggml-org/llama-ui/ui/alert-dialog';
 	import { AlertTriangle, TimerOff } from '@lucide/svelte';
 	import { ErrorDialogType } from '#lib/enums/index.ts';
+	import type { ChatErrorContextInfo } from '#lib/types/index.ts';
 
 	interface Props {
 		open: boolean;
 		type: ErrorDialogType;
 		message: string;
-		contextInfo?: { n_prompt_tokens: number; n_ctx: number };
+		contextInfo?: ChatErrorContextInfo;
 		onOpenChange?: (open: boolean) => void;
 	}
 

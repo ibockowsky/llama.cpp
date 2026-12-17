@@ -10,6 +10,12 @@
 // API utilities
 export { getAuthHeaders, getJsonHeaders, sanitizeHeaders } from './api-headers';
 export { ApiError, apiDelete, apiFetch, apiFetchWithParams, apiPost } from './api-fetch';
+export { classifyReplyFailure, isEmptyReply } from './reply-failure';
+export {
+	ChatRequestError,
+	chatErrorDialogState,
+	chatRequestErrorFromServer
+} from './chat-request-error';
 export { withBase } from './base-path';
 export { getServerBase, loadServerConfig, serverUrl, setServerBase } from './server-config';
 export { validateApiKey } from './api-key-validation';

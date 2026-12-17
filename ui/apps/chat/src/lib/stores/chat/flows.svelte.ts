@@ -9,7 +9,6 @@
 
 import {
 	ContinueIntentKind,
-	ErrorDialogType,
 	MessageRole,
 	MessageType,
 	NotificationEvent,
@@ -29,6 +28,7 @@ import type {
 	ErrorDialogState
 } from '#lib/types/index.ts';
 import {
+	chatErrorDialogState,
 	classifyContinueIntent,
 	filterByLeafNodeId,
 	findDescendantMessages,
@@ -232,11 +232,7 @@ export class ChatMessageFlows {
 						});
 
 						this.host.cleanupStreaming(msg.convId);
-						this.host.showErrorDialog({
-							convId: msg.convId,
-							message: error.message,
-							type: error.name === 'TimeoutError' ? ErrorDialogType.TIMEOUT : ErrorDialogType.SERVER
-						});
+						this.host.showErrorDialog(chatErrorDialogState(error, msg.convId));
 					},
 					onReasoningChunk: (chunk: string) => {
 						appendedReasoning += chunk;
