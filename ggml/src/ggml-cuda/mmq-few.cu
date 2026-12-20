@@ -99,15 +99,17 @@ static constexpr __host__ __device__ bool mmq_few_tall_supported(const ggml_type
            type == GGML_TYPE_MXFP4 || type == GGML_TYPE_NVFP4;
 }
 
-// The MUL_MAT_ID src1 quantizer keeps the natural value order, the NVFP4 decoder needs the nvfp4 order (see quantize_mmq_few_q8_1).
 // F8_E4M3 needs FP16 src1, which has no MUL_MAT_ID quantizer.
 static constexpr __host__ __device__ bool mmq_few_id_supported(const ggml_type type) {
-    return type != GGML_TYPE_NVFP4 && type != GGML_TYPE_F8_E4M3;
+    return type != GGML_TYPE_F8_E4M3;
 }
 
-// MUL_MAT_ID with fewer than 2 units of 256 values per warp: the warps split the rows, each warp has its own 16 rows.
-static constexpr __host__ __device__ bool mmq_few_ksplit(const bool has_ids, const int nunits) {
-    return !has_ids || nunits >= 2*MMQ_FEW_NWARPS;
+// MUL_MAT_ID with fewer than 2 units of 256 values per warp (<= 2 for NVFP4, tuned on RTX 5090): the warps split the rows, each warp has its own 16 rows.
+static constexpr __host__ __device__ bool mmq_few_ksplit(const ggml_type type, const bool has_ids, const int nunits) {
+    if (!has_ids) {
+        return true;
+    }
+    return type == GGML_TYPE_NVFP4 ? nunits > 2*MMQ_FEW_NWARPS : nunits >= 2*MMQ_FEW_NWARPS;
 }
 
 #if defined(CP_ASYNC_AVAILABLE)
@@ -711,15 +713,20 @@ static __device__ __forceinline__ void mmq_few_write_back(
                 const int i = row0 + MMQ_FEW_NROWS*m + tile<16, 8, int>::get_i(l);
                 const int j = c*MMQ_FEW_NCOLS + tile<16, 8, int>::get_j(l);
                 if (i < nrows_x && j < ncols) {
+                    float val = sum[m][c][l];
+                    if constexpr (type == GGML_TYPE_NVFP4) {
+                        if constexpr (fp4) {
+                            val *= y_scale[j];
+                        }
+                        val *= scale_x;
+                    } else if constexpr (type == GGML_TYPE_F8_E4M3) {
+                        val *= scale_x;
+                    }
                     if constexpr (has_ids) {
                         const int e = pair[2 + j]; // token*n_expert_used + slot
-                        dst[int64_t(e / ncols_dst)*stride_channel_dst + int64_t(e % ncols_dst)*stride_col_dst + i] = ggml_cuda_cast<dst_t>(sum[m][c][l]);
-                    } else if constexpr (type == GGML_TYPE_NVFP4) {
-                        dst[int64_t(j)*stride_col_dst + i] = ggml_cuda_cast<dst_t>((fp4 ? y_scale[j]*scale_x : scale_x)*sum[m][c][l]);
-                    } else if constexpr (type == GGML_TYPE_F8_E4M3) {
-                        dst[int64_t(j)*stride_col_dst + i] = ggml_cuda_cast<dst_t>(scale_x*sum[m][c][l]);
+                        dst[int64_t(e / ncols_dst)*stride_channel_dst + int64_t(e % ncols_dst)*stride_col_dst + i] = ggml_cuda_cast<dst_t>(val);
                     } else {
-                        dst[int64_t(j)*stride_col_dst + i] = ggml_cuda_cast<dst_t>(sum[m][c][l]);
+                        dst[int64_t(j)*stride_col_dst + i] = ggml_cuda_cast<dst_t>(val);
                     }
                 }
             }
@@ -730,8 +737,8 @@ static __device__ __forceinline__ void mmq_few_write_back(
 
 #endif // defined(CP_ASYNC_AVAILABLE)
 
-// has_ids: MUL_MAT_ID, blockIdx.y is a pair of quantize_mmq_few_id_q8_1, its expert is the src0 channel and dst dims 1 and 2 are slot and token.
-// fp4: NVFP4 src0 with 4-bit src1, which has a scale per column in y_scale. x_scale is an optional scale of all of src0 (NVFP4, F8_E4M3).
+// has_ids: MUL_MAT_ID, blockIdx.y is a pair of quantize_mmq_few_id_*, its expert is the src0 channel and dst dims 1 and 2 are slot and token.
+// fp4: NVFP4 src0 with 4-bit src1, which has a scale per column in y_scale. x_scale is an optional scale of src0 (per tensor, or per expert for MUL_MAT_ID).
 template <ggml_type type, int ncg, int nmt, bool has_ids, bool fp4>
 __launch_bounds__(MMQ_FEW_NWARPS*ggml_cuda_get_physical_warp_size(), 1)
 static __global__ void mul_mat_q_few(
@@ -745,7 +752,7 @@ static __global__ void mul_mat_q_few(
     constexpr int warp_size = ggml_cuda_get_physical_warp_size();
     static_assert(warp_size == WARP_SIZE, "unsupported warp size");
     static_assert(!has_ids || (ncg == 1 && nmt == 1), "unsupported MUL_MAT_ID config");
-    static_assert(!fp4 || (type == GGML_TYPE_NVFP4 && !has_ids), "4-bit src1 is only supported for NVFP4 MUL_MAT");
+    static_assert(!fp4 || type == GGML_TYPE_NVFP4, "4-bit src1 is only supported for NVFP4");
     static_assert(type != GGML_TYPE_F8_E4M3 || !has_ids, "F8_E4M3 is only supported for MUL_MAT");
 
     constexpr bool f16_y = type == GGML_TYPE_F8_E4M3; // FP16 src1
@@ -766,7 +773,7 @@ static __global__ void mul_mat_q_few(
     extern __shared__ char data_mmq_few[];
     char * ring = data_mmq_few + threadIdx.y*nstages*nbytes_stage;
 
-    const bool ksplit   = mmq_few_ksplit(has_ids, nunits);
+    const bool ksplit   = mmq_few_ksplit(type, has_ids, nunits);
     const int  row0_blk = blockIdx.x*(ksplit ? nrows : nwarps*nrows);
     const int  row0     = ksplit ? row0_blk : row0_blk + threadIdx.y*nrows;
     const int  iu_begin = ksplit ? nunits_stage*threadIdx.y : 0;
@@ -948,7 +955,15 @@ static __global__ void mul_mat_q_few(
 
     [[maybe_unused]] float scale_x = 1.0f;
     if constexpr (type == GGML_TYPE_NVFP4) {
-        scale_x = (fp4 ? 1.0f : 0.5f)*(x_scale ? *x_scale : 1.0f); // 8-bit src1: halved here, as the decoder halves neither the UE4M3 scales nor the doubled E2M1 values
+        float w_scale = 1.0f;
+        if (x_scale) {
+            if constexpr (has_ids) {
+                w_scale = x_scale[pair[0]];
+            } else {
+                w_scale = *x_scale;
+            }
+        }
+        scale_x = (fp4 ? 1.0f : 0.5f)*w_scale; // 8-bit src1: halved here, as the decoder halves neither the UE4M3 scales nor the doubled E2M1 values
         if constexpr (fp4) {
             y_scale += (int64_t(sample_dst)*nchannels + channel_dst)*ncg*MMQ_FEW_NCOLS;
         }
@@ -1346,7 +1361,7 @@ static void launch_mul_mat_q_few(const ggml_tensor * src0, const ggml_tensor * s
 
     const bool x_is_constant = mmq_few_is_constant(src0);
 
-    const int  nrows_blk = (mmq_few_ksplit(has_ids, nunits) ? 1 : MMQ_FEW_NWARPS)*nmt*MMQ_FEW_NROWS;
+    const int  nrows_blk = (mmq_few_ksplit(type, has_ids, nunits) ? 1 : MMQ_FEW_NWARPS)*nmt*MMQ_FEW_NROWS;
     const dim3 block_nums((ne01 + nrows_blk - 1) / nrows_blk, has_ids ? npairs_max : ne12, ne13);
     const dim3 block_dims(warp_size, MMQ_FEW_NWARPS, 1);
     const ggml_cuda_kernel_launch_params params(block_nums, block_dims, nbytes_shared, stream);
@@ -1386,7 +1401,7 @@ static void launch_mul_mat_q_few_switch_ncg(const ggml_tensor * src0, const ggml
         const int4 * src1_q, const float * y_scale, const float * x_scale, const int * pairs, const int npairs_max, const int ncg, cudaStream_t stream) {
     if (pairs) {
         if constexpr (mmq_few_id_supported(type)) {
-            launch_mul_mat_q_few<type, 1, 1, true>(src0, src1, dst, src1_q, y_scale, x_scale, stream, pairs, npairs_max);
+            launch_mul_mat_q_few<type, 1, 1, true, fp4>(src0, src1, dst, src1_q, y_scale, x_scale, stream, pairs, npairs_max);
         } else {
             GGML_ABORT("fatal error"); // see ggml_cuda_mmq_few_min_ncols
         }
@@ -1510,6 +1525,17 @@ static bool mmq_few_use_fp4(const ggml_type type, const ggml_prec prec_requested
     return ggml_cuda_mmq_get_prec_src1(type, prec_requested == GGML_PREC_UNDEFINED ? GGML_PREC_Q8 : prec_requested, cc) == GGML_PREC_Q4;
 }
 
+static int mmq_few_id_npairs_max(const int64_t ne02, const int64_t n_expert_used, const int64_t n_tokens) {
+    const int64_t nentries = n_tokens*n_expert_used;
+    const int64_t nused    = std::min(ne02, nentries);
+    // an expert with c > 0 entries has ceil(c/MMQ_FEW_NCOLS) pairs, c <= n_tokens holds only without the hash kernel (it allows repeated ids in a token)
+    int64_t npairs_max = nused + (nentries - nused)/MMQ_FEW_NCOLS;
+    if (!quantize_mmq_few_id_use_hash(ne02, n_expert_used, n_tokens)) {
+        npairs_max = std::min<int64_t>(npairs_max, ne02*((n_tokens + MMQ_FEW_NCOLS - 1) / MMQ_FEW_NCOLS));
+    }
+    return (int) npairs_max;
+}
+
 void ggml_cuda_mul_mat_q_few(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
         const ggml_cuda_mm_fusion_args_host * fusion) {
     GGML_TENSOR_BINARY_OP_LOCALS;
@@ -1527,11 +1553,12 @@ void ggml_cuda_mul_mat_q_few(ggml_backend_cuda_context & ctx, const ggml_tensor 
         return;
     }
 
-    // fusion: only the scale of an NVFP4 or F8_E4M3 src0
+    // fusion: only the scale of an NVFP4 (scalar or per-expert with ids) or F8_E4M3 (scalar) src0
     const ggml_tensor * x_scale = fusion ? fusion->x_scale : nullptr;
-    GGML_ASSERT(!fusion || (!ids && (src0->type == GGML_TYPE_NVFP4 || src0->type == GGML_TYPE_F8_E4M3) &&
+    GGML_ASSERT(!fusion || ((src0->type == GGML_TYPE_NVFP4 || (!ids && src0->type == GGML_TYPE_F8_E4M3)) &&
         !fusion->x_bias && !fusion->gate && !fusion->gate_bias && !fusion->gate_scale && !fusion->shared_up && !fusion->shared_gate && !fusion->shared_dst));
-    GGML_ASSERT(!x_scale || (x_scale->type == GGML_TYPE_F32 && ggml_nelements(x_scale) == 1));
+    GGML_ASSERT(!x_scale || (x_scale->type == GGML_TYPE_F32 && ggml_is_contiguous(x_scale) &&
+        ggml_nelements(x_scale) == (ids ? src0->ne[2] : 1)));
     const float * x_scale_d = x_scale ? (const float *) x_scale->data : nullptr;
 
     cudaStream_t stream = ctx.stream();
@@ -1539,7 +1566,7 @@ void ggml_cuda_mul_mat_q_few(ggml_backend_cuda_context & ctx, const ggml_tensor 
     const int nunits = ne00 / QK_K;
     const int ncg    = ids ? 1 : mmq_few_ncg(ne11);
     const int cc     = ggml_cuda_info().devices[ctx.device].cc;
-    const bool fp4   = !ids && mmq_few_use_fp4(src0->type, fusion ? fusion->prec_src1 : ggml_prec_get_src(dst, 1), cc);
+    const bool fp4   = mmq_few_use_fp4(src0->type, fusion ? fusion->prec_src1 : ggml_prec_get_src(dst, 1), cc);
 
     if (src0->type == GGML_TYPE_F8_E4M3) {
         GGML_ASSERT(!ids);
@@ -1553,6 +1580,24 @@ void ggml_cuda_mul_mat_q_few(ggml_backend_cuda_context & ctx, const ggml_tensor 
     }
 
     if (fp4) {
+        if (ids) {
+            GGML_ASSERT(ids->type == GGML_TYPE_I32);
+            GGML_ASSERT(ids->nb[0] == ggml_type_size(ids->type));
+            GGML_ASSERT(ne1 == ids->ne[0] && ne13 == 1 && ne3 == 1);
+
+            const int64_t n_expert_used = ids->ne[0];
+            const int64_t n_tokens      = ids->ne[1];
+            const int     npairs_max    = mmq_few_id_npairs_max(ne02, n_expert_used, n_tokens);
+
+            ggml_cuda_pool_alloc<int>   pairs(ctx.pool(), int64_t(npairs_max)*MMQ_FEW_PAIR_INTS);
+            ggml_cuda_pool_alloc<int4>  src1_q(ctx.pool(), int64_t(npairs_max)*nunits*MMQ_FEW_FP4_INT4);
+            ggml_cuda_pool_alloc<float> y_scale(ctx.pool(), int64_t(npairs_max)*MMQ_FEW_NCOLS);
+            quantize_mmq_few_id_nvfp4_cuda(src1->data, src1->type, (const int32_t *) ids->data, src1_q.get(), y_scale.get(), pairs.get(),
+                ne00, nb11/nb10, nb12/nb10, ne11, ne02, n_expert_used, n_tokens, ids->nb[1]/sizeof(int32_t), npairs_max,
+                dst->data, ne0, nb1/nb0, nb2/nb0, dst->type, stream);
+            launch_mul_mat_q_few_switch_ncg<GGML_TYPE_NVFP4, true>(src0, src1, dst, src1_q.get(), y_scale.get(), x_scale_d, pairs.get(), npairs_max, 1, stream);
+            return;
+        }
         GGML_ASSERT(ne11 <= MMQ_FEW_MAX_NCG*MMQ_FEW_NCOLS);
         GGML_ASSERT(ne12 % ne02 == 0 && ne13 % ne03 == 0);
 
@@ -1574,18 +1619,12 @@ void ggml_cuda_mul_mat_q_few(ggml_backend_cuda_context & ctx, const ggml_tensor 
 
         const int64_t n_expert_used = ids->ne[0];
         const int64_t n_tokens      = ids->ne[1];
-        const int64_t nentries      = n_tokens*n_expert_used;
-        const int64_t nused         = std::min(ne02, nentries);
-        // an expert with c > 0 entries has ceil(c/MMQ_FEW_NCOLS) pairs, c <= n_tokens holds only without the hash kernel (it allows repeated ids in a token)
-        npairs_max = (int) (nused + (nentries - nused)/MMQ_FEW_NCOLS);
-        if (!quantize_mmq_few_id_use_hash(ne02, n_expert_used, n_tokens)) {
-            npairs_max = (int) std::min<int64_t>(npairs_max, ne02*((n_tokens + MMQ_FEW_NCOLS - 1) / MMQ_FEW_NCOLS));
-        }
+        npairs_max = mmq_few_id_npairs_max(ne02, n_expert_used, n_tokens);
 
         pairs.alloc(int64_t(npairs_max)*MMQ_FEW_PAIR_INTS);
         src1_q.alloc(int64_t(npairs_max)*nunits*MMQ_FEW_Q8_1_INT4);
         quantize_mmq_few_id_q8_1_cuda(src1->data, src1->type, (const int32_t *) ids->data, src1_q.get(), pairs.get(), mmq_few_ds_layout(src0->type),
-            ne00, nb11/nb10, nb12/nb10, ne11, ne02, n_expert_used, n_tokens, ids->nb[1]/sizeof(int32_t), npairs_max,
+            src0->type == GGML_TYPE_NVFP4, ne00, nb11/nb10, nb12/nb10, ne11, ne02, n_expert_used, n_tokens, ids->nb[1]/sizeof(int32_t), npairs_max,
             dst->data, ne0, nb1/nb0, nb2/nb0, dst->type, stream);
     } else {
         GGML_ASSERT(ne11 <= MMQ_FEW_MAX_NCG*MMQ_FEW_NCOLS);
@@ -1663,6 +1702,13 @@ static int ggml_cuda_mmq_few_min_ncols(const ggml_type type, const int cc, const
         if (!blackwell_mma_available(cc)) {
             return 0;
         }
+        if (has_ids) {
+            // TODO(ibockowsky): confirm GB10 min_ncols on DGX Spark; on RTX 5090, below 8 unfusing gate+up MMVQ offsets per-op gains.
+            if (cc == GGML_CUDA_CC_GB10) {
+                return fp4 ? 8 : 9;
+            }
+            return 8;
+        }
         if (cc == GGML_CUDA_CC_GB10) {
             return fp4 ? 8 : 9; // 8-bit src1 only gains from 9 columns
         }
@@ -1716,13 +1762,20 @@ bool ggml_cuda_should_use_mmq_few(const ggml_tensor * src0, const ggml_tensor * 
     if (src0->type == GGML_TYPE_F8_E4M3 && (prec_requested == GGML_PREC_F32 || prec_requested == GGML_PREC_BF16)) {
         return false;
     }
-    const bool fp4       = !ids && mmq_few_use_fp4(src0->type, prec_requested, cc);
+    const bool fp4       = mmq_few_use_fp4(src0->type, prec_requested, cc);
     const int  min_ncols = ggml_cuda_mmq_few_min_ncols(src0->type, cc, src0->ne[0], ids != nullptr, fp4);
-    // MXFP4: on Blackwell with 4-bit MMQ src1, native W4A4 MMQ is faster than 3 column groups (17-24 columns) of W4A8 few-row MMQ
-    const int  max_ncols = (!ids && src0->type == GGML_TYPE_MXFP4 && blackwell_mma_available(cc) &&
-            ggml_cuda_mmq_prec_src1_supported(prec_requested) &&
-            ggml_cuda_mmq_get_prec_src1(GGML_TYPE_MXFP4, prec_requested, cc) == GGML_PREC_Q4)
-        ? 2*MMQ_FEW_NCOLS : MMQ_FEW_MAX_NCG*MMQ_FEW_NCOLS;
+    // MXFP4: on Blackwell with 4-bit MMQ src1, native W4A4 MMQ is faster than 3 column groups (17-24 columns) of W4A8 few-row MMQ.
+    // NVFP4 MUL_MAT_ID: when default MMQ runs native W4A4, keep W4A8 few-row within the MMVQ batch range so n >= 9 stays on W4A4 MMQ.
+    int max_ncols = MMQ_FEW_MAX_NCG*MMQ_FEW_NCOLS;
+    if (blackwell_mma_available(cc) && ggml_cuda_mmq_prec_src1_supported(prec_requested)) {
+        if (!ids && src0->type == GGML_TYPE_MXFP4 &&
+                ggml_cuda_mmq_get_prec_src1(GGML_TYPE_MXFP4, prec_requested, cc) == GGML_PREC_Q4) {
+            max_ncols = 2*MMQ_FEW_NCOLS;
+        } else if (ids && src0->type == GGML_TYPE_NVFP4 && !fp4 &&
+                ggml_cuda_mmq_get_prec_src1(GGML_TYPE_NVFP4, prec_requested, cc) == GGML_PREC_Q4) {
+            max_ncols = get_mmvq_mmid_max_batch(GGML_TYPE_NVFP4, cc);
+        }
+    }
     if (min_ncols == 0 || ncols < min_ncols || ncols > max_ncols) {
         return false;
     }
@@ -1732,8 +1785,10 @@ bool ggml_cuda_should_use_mmq_few(const ggml_tensor * src0, const ggml_tensor * 
     }
     // MUL_MAT_ID: without the hash kernel the pairs are built in shared memory with 2 ints per expert
     if (ids && !quantize_mmq_few_id_use_hash(src0->ne[2], ids->ne[0], ids->ne[1])) {
-        const size_t  smpb    = ggml_cuda_info().devices[ggml_cuda_get_device()].smpb;
-        const int64_t max_exp = smpb >= sizeof(int) ? (int64_t) ((smpb / sizeof(int) - 1) / 2) : 0;
+        const size_t  smpb       = ggml_cuda_info().devices[ggml_cuda_get_device()].smpb;
+        const size_t  static_sm  = fp4 ? (CUDA_QUANTIZE_BLOCK_SIZE_MMQ/WARP_SIZE)*sizeof(float) : 0;
+        const size_t  avail_smpb = smpb > static_sm ? smpb - static_sm : 0;
+        const int64_t max_exp    = avail_smpb >= sizeof(int) ? (int64_t) ((avail_smpb / sizeof(int) - 1) / 2) : 0;
         if (src0->ne[2] > max_exp) {
             return false;
         }

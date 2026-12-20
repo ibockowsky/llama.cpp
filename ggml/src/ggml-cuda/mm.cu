@@ -570,7 +570,7 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
     const int cc        = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
     const int warp_size = ggml_cuda_info().devices[ggml_cuda_get_device()].warp_size;
 
-    // mmvq and mmq can fold the per-expert weight scale (src[3]) into their epilogue for NVFP4
+    // mmvq, few-row mmq, and mmq can fold the per-expert weight scale (src[3]) into their epilogue for NVFP4
     const bool scale_fold = ggml_get_src_scale(dst, 0) != NULL &&
         src0->type == GGML_TYPE_NVFP4 && ggml_nelements(ggml_get_src_scale(dst, 0)) == src0->ne[2] &&
         ggml_is_contiguous(ggml_get_src_scale(dst, 0));
@@ -601,8 +601,8 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
         }
 
         if (use_mmq_few) {
-            ggml_cuda_mul_mat_q_few(ctx, src0, src1, ids, dst);
-            return false;
+            ggml_cuda_mul_mat_q_few(ctx, src0, src1, ids, dst, scale_fold ? &fusion : nullptr);
+            return scale_fold;
         }
 
         if (ggml_cuda_should_use_mmq(src0->type, cc, ne12, /*n_experts=*/ne02)) {

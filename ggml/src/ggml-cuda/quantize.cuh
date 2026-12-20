@@ -75,8 +75,15 @@ static inline bool quantize_mmq_few_id_use_hash(const int64_t n_experts, const i
 }
 
 // The dst rows of the skipped slots (id -1) are zeroed here: dst has the type type_dst, its strides are in units of its values.
+// nvfp4_order: the value order of block_nvfp4 within 16 values, see quantize_mmq_few_q8_1.
 void quantize_mmq_few_id_q8_1_cuda(
-        const void * x, ggml_type type_src1, const int32_t * ids, void * vy, int * pairs, mmq_q8_1_ds_layout ds_layout, int64_t ne00, int64_t s11, int64_t s12,
+        const void * x, ggml_type type_src1, const int32_t * ids, void * vy, int * pairs, mmq_q8_1_ds_layout ds_layout, bool nvfp4_order, int64_t ne00, int64_t s11, int64_t s12,
+        int64_t ne11, int64_t n_experts, int64_t n_expert_used, int64_t n_tokens, int64_t si1, int64_t npairs_max,
+        void * dst, int64_t nrows_dst, int64_t stride_channel_dst, int64_t stride_col_dst, ggml_type type_dst, cudaStream_t stream);
+
+// MUL_MAT_ID version of quantize_mmq_few_nvfp4_cuda: pair p is channel p of vy and y_scale (MMQ_FEW_NCOLS scales per pair).
+void quantize_mmq_few_id_nvfp4_cuda(
+        const void * x, ggml_type type_src1, const int32_t * ids, void * vy, float * y_scale, int * pairs, int64_t ne00, int64_t s11, int64_t s12,
         int64_t ne11, int64_t n_experts, int64_t n_expert_used, int64_t n_tokens, int64_t si1, int64_t npairs_max,
         void * dst, int64_t nrows_dst, int64_t stride_channel_dst, int64_t stride_col_dst, ggml_type type_dst, cudaStream_t stream);
 
