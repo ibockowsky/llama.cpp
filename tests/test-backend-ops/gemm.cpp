@@ -683,6 +683,25 @@ struct test_mul_mat_id_w4a8 : public test_mul_mat_id {
     }
 };
 
+// MUL_MAT_ID with 4-bit src1 requested by the graph (GGML_PREC_Q4): exercises W4A4 also where the default src1 is 8-bit (CUDA few-row MMQ)
+struct test_mul_mat_id_src1_q4 : public test_mul_mat_id {
+    using test_mul_mat_id::test_mul_mat_id;
+
+    std::string vars() override {
+        return test_mul_mat_id::vars() + ",src1_prec=q4";
+    }
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * out = test_mul_mat_id::build_graph(ctx);
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != NULL; t = ggml_get_next_tensor(ctx, t)) {
+            if (t->op == GGML_OP_MUL_MAT_ID) {
+                ggml_prec_set_src(t, GGML_PREC_Q4, 1);
+            }
+        }
+        return out;
+    }
+};
+
 // src1 GGML_PREC_BF16: the implementation may keep src1 in F32 or BF16, but must not convert it down to F16
 struct test_mul_mat_id_prec_src1_bf16 : public test_mul_mat_id {
     test_mul_mat_id_prec_src1_bf16(ggml_type type_a = GGML_TYPE_F32,
@@ -1338,6 +1357,29 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
         test_cases.emplace_back(new test_mul_mat        (GGML_TYPE_NVFP4, GGML_TYPE_F32, 1000, 13, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, false, scale_gran, true));
         test_cases.emplace_back(new test_mul_mat_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32, 1000, 13, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, false, scale_gran, true));
     }
+    // CUDA few-row MMQ for NVFP4 MUL_MAT_ID: 8-bit (default) and 4-bit (GGML_PREC_Q4) src1, F32/BF16 src1, per-expert scale fold,
+    // row-split (K = 512) and k-split (K = 2048, 4608), strided experts, skipped slots, large n_mats hash path, and bitmap fallback (nentries > 1024)
+    for (int64_t n : {8, 9, 13, 21, 24}) {
+        test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, false,  72, n, 2048));
+        test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, false,  72, n, 2048));
+        test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_BF16, 16, 4, true,   72, n, 2048));
+        test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_BF16, 16, 4, true,   72, n, 2048));
+    }
+    test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, true,   72, 13,  512, 80, false, true));
+    test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, true,   72, 13,  512, 80, false, true));
+    test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32, 128, 8, false,  72, 16, 4608,  0, false, true));
+    test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32, 128, 8, false,  72, 16, 4608,  0, false, true));
+    test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32, 128, 128, false, 16, 9,  512,  0, false, true));
+    test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32, 128, 128, false, 16, 9,  512,  0, false, true));
+    test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32, 6400, 10, false, 16, 16, 512,  0, false, true));
+    test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32, 6400, 10, false, 16, 16, 512,  0, false, true));
+    test_cases.emplace_back(new test_mul_mat_id_dup    (GGML_TYPE_NVFP4, GGML_TYPE_F32, 6400, 10, false, 16, 16, 512));
+    // non-contiguous per-expert scale and per-channel scale fall back to the separate mul_mat_scale_id pass
+    test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, false,  72, 13, 2048,  0, false, false, 1, true));
+    test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, false,  72, 13, 2048,  0, false, false, 1, true));
+    test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, false,  72, 13, 2048,  0, false, false, 2, false));
+    test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32,  16, 4, false,  72, 13, 2048,  0, false, false, 2, false));
+    test_cases.emplace_back(new test_mul_mat_id_compute_type(GGML_TYPE_BF16, GGML_TYPE_NVFP4, GGML_TYPE_BF16, 16, 4, false, 72, 13, 2048, 0, GGML_TYPE_COUNT, true));
     // CUDA few-row MMQ for F8_E4M3 with F16 src1 (Blackwell): 2-24 columns, 1-3 column groups, partial row tiles, K = 18 units (uneven over the warps) and K = 9 units (odd, one unit per ring stage)
     for (int64_t n : {2, 3, 5, 8, 9, 13, 16, 17, 21, 24}) {
         test_cases.emplace_back(new test_mul_mat(GGML_TYPE_F8_E4M3, GGML_TYPE_F32, 1000, n, 4608, {1, 1}, {1, 1}));
@@ -1981,6 +2023,12 @@ void add_perf_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
             test_cases.emplace_back(new test_mul_mat_id(t, GGML_TYPE_F32, 256, 8, false, 512, n, 2048));
             test_cases.emplace_back(new test_mul_mat_id(t, GGML_TYPE_F32, 256, 8, false, 2048, n, 512));
         }
+    }
+    for (int n : {1, 2, 4, 6, 7, 8, 9, 13, 16, 24}) {
+        test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32, 256, 8, false,  512, n, 2048));
+        test_cases.emplace_back(new test_mul_mat_id        (GGML_TYPE_NVFP4, GGML_TYPE_F32, 256, 8, false, 2048, n,  512));
+        test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32, 256, 8, false,  512, n, 2048));
+        test_cases.emplace_back(new test_mul_mat_id_src1_q4(GGML_TYPE_NVFP4, GGML_TYPE_F32, 256, 8, false, 2048, n,  512));
     }
 
     // LoRA at prefill: B is [rank, n_out], so K = rank
